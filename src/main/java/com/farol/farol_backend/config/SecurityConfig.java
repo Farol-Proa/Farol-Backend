@@ -6,10 +6,10 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.context.annotation.Bean;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.security.config.Customizer;
 
 import java.util.List;
 
@@ -26,7 +26,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/teste", "/api/usuarios/cadastro", "/api/usuarios/login").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(form -> form.disable())
-                .httpBasic(basic -> basic.disable());
+                .httpBasic(basic -> basic.disable())
+                .oauth2ResourceServer(oauth2 ->
+                oauth2.jwt(Customizer.withDefaults())
+        );
 
         return http.build();
     }
