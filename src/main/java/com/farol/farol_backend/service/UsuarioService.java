@@ -56,6 +56,23 @@ public class UsuarioService {
         return passwordEncoder.encode(senha);
     }
 
+    public boolean validarSenha(String senhaDigitada, String senhaHash) {
+        return passwordEncoder.matches(senhaDigitada, senhaHash);
+    }
+
+    public Usuario autenticarUsuario(String email, String senha) {
+
+        Usuario usuario = buscarPorEmail(email)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("E-mail ou senha inválidos."));
+
+        if (!validarSenha(senha, usuario.getSenhaHash())) {
+            throw new IllegalArgumentException("E-mail ou senha inválidos.");
+        }
+
+        return usuario;
+    }
+
     public boolean cadastrarEmailDisponivel(String email) {
         return !usuarioRepository.findByEmail(email).isPresent();
     }

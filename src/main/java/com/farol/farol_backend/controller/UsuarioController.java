@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import com.farol.farol_backend.dto.LoginUsuarioDTO;
 
 @RestController
 public class UsuarioController {
@@ -29,6 +30,21 @@ public class UsuarioController {
                 usuarioService.converterParaResposta(usuario);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(resposta);
+    }
+
+    @PostMapping("/api/usuarios/login")
+    public ResponseEntity<UsuarioRespostaDTO> login(
+            @Valid @RequestBody LoginUsuarioDTO dados) {
+
+        var usuario = usuarioService.autenticarUsuario(
+                dados.getEmail(),
+                dados.getSenha()
+        );
+
+        UsuarioRespostaDTO resposta =
+                usuarioService.converterParaResposta(usuario);
+
+        return ResponseEntity.ok(resposta);
     }
 
 }
