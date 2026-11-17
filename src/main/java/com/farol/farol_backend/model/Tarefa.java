@@ -26,7 +26,7 @@ public class Tarefa {
     private Integer ordem;
 
     @Column(nullable = false)
-    private Boolean concluida;
+    private String status;
 
     @Column(name = "criado_em", nullable = false, updatable = false)
     private LocalDateTime criadoEm;
@@ -36,7 +36,7 @@ public class Tarefa {
 
     public Tarefa() {
         this.ordem = 0;
-        this.concluida = false;
+        this.status = "NAO_INICIADA";
     }
 
     public Long getId() {
@@ -76,11 +76,13 @@ public class Tarefa {
     }
 
     public Boolean getConcluida() {
-        return concluida;
+        return "CONCLUIDA".equals(status);
     }
 
     public void setConcluida(Boolean concluida) {
-        this.concluida = concluida;
+        this.status = Boolean.TRUE.equals(concluida)
+                ? "CONCLUIDA"
+                : "NAO_INICIADA";
     }
 
     public LocalDateTime getCriadoEm() {
