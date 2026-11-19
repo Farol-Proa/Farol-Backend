@@ -1,19 +1,19 @@
 package com.farol.farol_backend.service;
 
+import com.farol.farol_backend.dto.CadastroUsuarioDTO;
+import com.farol.farol_backend.dto.UsuarioRespostaDTO;
+import com.farol.farol_backend.model.StatusUsuario;
 import com.farol.farol_backend.model.Usuario;
 import com.farol.farol_backend.repository.UsuarioRepository;
-import org.springframework.stereotype.Service;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import com.farol.farol_backend.dto.CadastroUsuarioDTO;
-import com.farol.farol_backend.model.StatusUsuario;
 import java.time.LocalDateTime;
-import com.farol.farol_backend.dto.UsuarioRespostaDTO;
-
-import java.util.Optional;
+import java.util.Locale;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class UsuarioService {
-
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
 
@@ -23,20 +23,16 @@ public class UsuarioService {
     }
 
     public Usuario criarUsuario(CadastroUsuarioDTO dados) {
-
         Usuario usuario = new Usuario();
-
-        usuario.setNome(dados.getNome());
-        usuario.setEmail(dados.getEmail());
+        usuario.setNome(dados.getNome().trim());
+        usuario.setEmail(normalizarEmail(dados.getEmail()));
         usuario.setSenhaHash(criptografarSenha(dados.getSenha()));
         usuario.setTelefone(dados.getTelefone());
         usuario.setDataNascimento(dados.getDataNascimento());
-
         usuario.setStatus(StatusUsuario.ATIVO);
-
+        usuario.setEmailVerificado(false);
         usuario.setCriadoEm(LocalDateTime.now());
         usuario.setAtualizadoEm(LocalDateTime.now());
-
         return usuario;
     }
 
@@ -45,11 +41,7 @@ public class UsuarioService {
     }
 
     public boolean emailExiste(String email) {
-        return usuarioRepository.findByEmail(email).isPresent();
-    }
-
-    public Optional<Usuario> buscarPorEmail(String email) {
-        return usuarioRepository.findByEmail(email);
+        return usuarioRepository.existsByEmailIgnoreCase(normalizarEmail(email));
     }
 
     public String criptografarSenha(String senha) {
@@ -61,44 +53,36 @@ public class UsuarioService {
     }
 
     public Usuario autenticarUsuario(String email, String senha) {
-
-        Usuario usuario = buscarPorEmail(email)
-                .orElseThrow(() ->
-                        new IllegalArgumentException("E-mail ou senha inválidos."));
+        Usuario usuario = usuarioRepository.findByEmailIgnoreCase(normalizarEmail(email))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED, "E-mail ou senha inválidos."));
 
         if (!validarSenha(senha, usuario.getSenhaHash())) {
-            throw new IllegalArgumentException("E-mail ou senha inválidos.");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "E-mail ou senha inválidos.");
         }
-
+        if (!usuario.isEmailVerificado()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Confirme seu e-mail antes de entrar.");
+        }
         return usuario;
     }
 
-    public boolean cadastrarEmailDisponivel(String email) {
-        return !usuarioRepository.findByEmail(email).isPresent();
-    }
-
     public Usuario cadastrarUsuario(CadastroUsuarioDTO dados) {
-
-        if (!cadastrarEmailDisponivel(dados.getEmail())) {
-            throw new IllegalArgumentException("Este e-mail já está cadastrado.");
+        String email = normalizarEmail(dados.getEmail());
+        if (emailExiste(email)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Este e-mail já está cadastrado.");
         }
-
-        Usuario usuario = criarUsuario(dados);
-
-        return salvarUsuario(usuario);
+        return salvarUsuario(criarUsuario(dados));
     }
 
     public UsuarioRespostaDTO converterParaResposta(Usuario usuario) {
-
-        return new UsuarioRespostaDTO(
-                usuario.getId(),
-                usuario.getNome(),
-                usuario.getEmail(),
-                usuario.getTelefone(),
-                usuario.getDataNascimento(),
-                usuario.getStatus().name()
-        );
-
+        return new UsuarioRespostaDTO(usuario.getId(), usuario.getNome(), usuario.getEmail(),
+                usuario.getTelefone(), usuario.getDataNascimento(), usuario.getStatus().name());
     }
 
+    private static String normalizarEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
 }
