@@ -1,6 +1,7 @@
 
 package com.farol.farol_backend.dto;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public class TarefaRespostaDTO {
@@ -11,6 +12,7 @@ public class TarefaRespostaDTO {
     private String descricao;
     private Integer ordem;
     private Boolean concluida;
+    private LocalDate prazo;
     private LocalDateTime criadoEm;
     private LocalDateTime atualizadoEm;
 
@@ -21,6 +23,7 @@ public class TarefaRespostaDTO {
             String descricao,
             Integer ordem,
             Boolean concluida,
+            LocalDate prazo,
             LocalDateTime criadoEm,
             LocalDateTime atualizadoEm
     ) {
@@ -30,6 +33,7 @@ public class TarefaRespostaDTO {
         this.descricao = descricao;
         this.ordem = ordem;
         this.concluida = concluida;
+        this.prazo = prazo;
         this.criadoEm = criadoEm;
         this.atualizadoEm = atualizadoEm;
     }
@@ -56,6 +60,10 @@ public class TarefaRespostaDTO {
 
     public Boolean getConcluida() {
         return concluida;
+    }
+
+    public LocalDate getPrazo() {
+        return prazo;
     }
 
     public LocalDateTime getCriadoEm() {

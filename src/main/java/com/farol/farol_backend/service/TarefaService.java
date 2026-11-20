@@ -11,6 +11,7 @@ import com.farol.farol_backend.repository.TarefaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Service
@@ -47,6 +48,7 @@ public class TarefaService {
         tarefa.setEtapa(etapa);
         tarefa.setTitulo(dto.getTitulo());
         tarefa.setDescricao(dto.getDescricao());
+        tarefa.setPrazo(dto.getPrazo());
 
         if (dto.getOrdem() != null) {
             tarefa.setOrdem(dto.getOrdem());
@@ -99,6 +101,23 @@ public class TarefaService {
     }
 
     @Transactional
+    public TarefaRespostaDTO atualizarPrazo(Long tarefaId, LocalDate prazo, String email) {
+        Tarefa tarefa = tarefaRepository.findById(tarefaId)
+                .orElseThrow(() ->
+                        new RuntimeException("Tarefa não encontrada.")
+                );
+
+        if (!etapaRepository.existsByIdAndObjetivoUsuarioEmail(
+                tarefa.getEtapa().getId(), email)) {
+            throw new RuntimeException("Tarefa não encontrada.");
+        }
+
+        tarefa.setPrazo(prazo);
+        Tarefa atualizada = tarefaRepository.save(tarefa);
+        return converterParaDTO(atualizada);
+    }
+
+    @Transactional
     public void excluirTarefa(Long tarefaId, String email) {
         Tarefa tarefa = tarefaRepository.findById(tarefaId)
                 .orElseThrow(() ->
@@ -122,6 +141,7 @@ public class TarefaService {
                 tarefa.getDescricao(),
                 tarefa.getOrdem(),
                 tarefa.getConcluida(),
+                tarefa.getPrazo(),
                 tarefa.getCriadoEm(),
                 tarefa.getAtualizadoEm()
         );

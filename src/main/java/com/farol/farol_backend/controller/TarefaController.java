@@ -2,6 +2,7 @@
 package com.farol.farol_backend.controller;
 
 import com.farol.farol_backend.dto.TarefaCadastroDTO;
+import com.farol.farol_backend.dto.TarefaPrazoDTO;
 import com.farol.farol_backend.dto.TarefaRespostaDTO;
 import com.farol.farol_backend.service.TarefaService;
 
@@ -48,6 +49,21 @@ public class TarefaController {
                         dto,
                         authentication.getName()
                 ));
+    }
+
+    @PatchMapping("/tarefas/{id}/prazo")
+    public ResponseEntity<TarefaRespostaDTO> atualizarPrazo(
+            @PathVariable Long id,
+            @RequestBody TarefaPrazoDTO dto,
+            Authentication authentication
+    ) {
+        return ResponseEntity.ok(
+                tarefaService.atualizarPrazo(
+                        id,
+                        dto.getPrazo(),
+                        authentication.getName()
+                )
+        );
     }
 
     @PatchMapping("/tarefas/{id}/conclusao")

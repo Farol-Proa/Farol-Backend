@@ -2,6 +2,7 @@ package com.farol.farol_backend.controller;
 
 import com.farol.farol_backend.dto.ObjetivoCadastroDTO;
 import com.farol.farol_backend.dto.ObjetivoRespostaDTO;
+import com.farol.farol_backend.dto.ObjetivoArvoreRespostaDTO;
 import com.farol.farol_backend.service.ObjetivoService;
 
 import org.springframework.http.HttpStatus;
@@ -21,6 +22,10 @@ public class ObjetivoController {
         this.objetivoService = objetivoService;
     }
 
+    @GetMapping("/arvore")
+    public List<ObjetivoArvoreRespostaDTO> listarArvore(Authentication authentication) {
+        return objetivoService.listarArvore(authentication.getName());
+    }
     @GetMapping
     public List<ObjetivoRespostaDTO> listar(Authentication authentication) {
         return objetivoService.listarObjetivos(authentication.getName());

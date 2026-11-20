@@ -1,11 +1,14 @@
 
 package com.farol.farol_backend.dto;
 
+import java.time.LocalDate;
+
 public class TarefaCadastroDTO {
 
     private String titulo;
     private String descricao;
     private Integer ordem;
+    private LocalDate prazo;
 
     public TarefaCadastroDTO() {
     }
@@ -32,5 +35,13 @@ public class TarefaCadastroDTO {
 
     public void setOrdem(Integer ordem) {
         this.ordem = ordem;
+    }
+
+    public LocalDate getPrazo() {
+        return prazo;
+    }
+
+    public void setPrazo(LocalDate prazo) {
+        this.prazo = prazo;
     }
 }

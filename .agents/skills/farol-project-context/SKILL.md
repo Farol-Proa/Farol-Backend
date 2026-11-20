@@ -17,6 +17,11 @@ O agente deve utilizar estas instruções como referência, mas sempre conferir 
 
 ---
 
+## Hierarquia de contexto e Skills
+
+Esta Skill e a referencia principal para as decisoes compartilhadas do Farol. Siga as instrucoes do ambiente e do AGENTS.md; depois este contexto; em seguida a Skill tecnica do repositorio e as Skills metodologicas pertinentes. Skills complementares orientam o metodo, nao mudam regras de negocio. Ao encontrar conflito, descreva os arquivos e trechos envolvidos, siga a decisao aprovada aqui e solicite definicao da equipe se o ponto estiver pendente.
+Uma Skill so foi utilizada depois que suas instrucoes foram abertas e consideradas. Verifique os arquivos e o catalogo; nao presuma disponibilidade em outro repositorio.
+
 ## 2. Sobre o projeto Farol
 
 O Farol é uma plataforma digital que ajuda pessoas a organizarem seus objetivos pessoais, acadêmicos e profissionais.
@@ -161,73 +166,33 @@ Frontend React → API REST → Spring Boot → JPA/Hibernate → MySQL.
 
 ---
 
-## 5. Modelo de negócio: planos gratuitos e pagos
+## 5. Modelo de negocio aprovado: Freemium e Premium
 
-O Farol possui uma proposta de disponibilizar acesso gratuito e opções de planos pagos.
+O Farol adota o modelo Freemium.
+- Gratuito: anotacoes, tarefas com prazo opcional, calendario, acompanhamento de progresso e objetivos organizados em Ilhas.
+- Premium: R$ 14,90 por mes ou R$ 99,00 por ano; inclui os recursos gratuitos, temas personalizados, backup automatico e mentoria com profissionais voluntarios.
+- Gateway/provedor de pagamento e webhooks ainda dependem de decisao da equipe.
 
-O objetivo é permitir que o usuário conheça e utilize a plataforma gratuitamente, com possibilidade de contratar recursos adicionais conforme as modalidades oferecidas pelo Farol.
+### Regras de implementacao
 
-### Plano gratuito
-
-Deve permitir que o usuário utilize a plataforma e tenha acesso às funcionalidades previstas para a modalidade gratuita.
-
-### Planos pagos
-
-Devem oferecer benefícios ou recursos adicionais em relação ao plano gratuito.
-
-Os benefícios exatos, limites de utilização, preços, periodicidade e quantidade de planos precisam ser confirmados na documentação atual do projeto e nas decisões da equipe.
-
-### Regras obrigatórias para implementação
-
-1. O usuário deve possuir uma modalidade de acesso identificável pelo sistema.
-2. O backend deve ser responsável por validar quais recursos o usuário pode utilizar.
-3. O frontend deve apresentar as funcionalidades disponíveis conforme as permissões retornadas pelo backend.
-4. Não basta esconder um botão no frontend: as restrições precisam ser verificadas no backend.
-5. A alteração de plano deve refletir corretamente as permissões do usuário.
-6. O sistema deve preservar os dados do usuário caso ele altere ou perca um plano pago.
-7. Não excluir objetivos, Ilhas, tarefas ou anotações apenas porque o usuário mudou de plano.
-8. Não criar limitações artificiais sem autorização da equipe.
+1. O usuario deve ter uma modalidade de acesso identificavel.
+2. O backend valida as permissoes; o frontend apresenta recursos conforme essas permissoes.
+3. Esconder controles no frontend nao substitui autorizacao no backend.
+4. Mudancas de plano atualizam permissoes e preservam os dados do usuario.
+5. Nao criar limites artificiais nem regras comerciais que a equipe nao aprovou.
 
 ### Assinaturas e pagamentos
 
-O projeto prevê integração com um provedor externo de pagamentos.
+Antes da integracao, confirmar provedor escolhido, contratos/endpoints existentes e como o backend recebe a confirmacao e atualiza o status da assinatura.
+- Validar confirmacao no backend; nao confiar apenas no retorno do navegador.
+- Considerar notificacoes/webhooks do provedor.
+- Nao armazenar dados de cartao no Farol.
+- Usar variaveis de ambiente para credenciais.
+- Nao inventar renovacao, cancelamento, reembolso, periodo de teste ou limites de uso.
 
-Antes de implementar essa integração:
-- Identificar se já existe algum provedor escolhido.
-- Verificar se existem contratos, endpoints ou configurações implementados.
-- Identificar como o backend recebe a confirmação do pagamento.
-- Verificar como o status da assinatura é atualizado.
-- Garantir que a confirmação de pagamento seja validada pelo backend.
-- Não confiar apenas no retorno enviado pelo navegador.
-- Considerar notificações/webhooks do provedor.
-- Não armazenar dados de cartão diretamente no Farol.
-- Utilizar variáveis de ambiente para credenciais.
+### Seguranca de assinaturas
 
-### Segurança das assinaturas
-
-O backend deve ser a fonte de verdade para:
-- Plano atual do usuário.
-- Situação da assinatura.
-- Período de validade.
-- Permissões e benefícios.
-- Alterações de plano.
-
-Não permitir que o usuário consiga liberar funcionalidades pagas alterando o estado do React, parâmetros de requisição ou informações armazenadas no navegador.
-
-### Atenção
-
-Não inventar:
-- Preços.
-- Quantidade de planos.
-- Limites de objetivos.
-- Limites de tarefas.
-- Recursos exclusivos.
-- Períodos de teste.
-- Regras de renovação ou cancelamento.
-
-Quando essas informações não estiverem definidas no código ou na documentação, apresentar as dúvidas à equipe antes de implementar.
-
----
+O backend e a fonte de verdade para plano, status, validade, permissoes e beneficios. Nao permitir liberar recurso pago por estado React, parametros de requisicao ou informacao guardada no navegador.
 
 ## 6. Mentorias
 
@@ -241,32 +206,17 @@ A mentoria deve complementar a organização individual oferecida pelas Ilhas, e
 
 Permitir que o usuário tenha acesso a orientação de pessoas que possam ajudá-lo em sua trajetória pessoal, acadêmica ou profissional.
 
-### Aspectos funcionais a considerar
+### Funcionalidades aprovadas
 
-A funcionalidade pode envolver:
-- Apresentação das mentorias disponíveis.
-- Informações sobre mentores.
-- Áreas de atuação e especialidades.
-- Consulta de disponibilidade.
-- Solicitação ou agendamento de mentorias.
-- Acompanhamento de solicitações.
-- Informações sobre encontros.
-- Histórico de mentorias, quando previsto.
+O produto contempla um painel exclusivo para mentores, com autenticacao propria. O painel permite gerenciar a rotina, visualizar mentorados vinculados, acompanhar frequencia e evolucao, manter contato pelos recursos de comunicacao definidos para a plataforma e organizar horarios disponiveis.
 
-Esses itens são possibilidades funcionais que precisam ser comparadas com o planejamento e a implementação real da equipe.
+O acompanhamento inclui pacotes de sessoes, validade, prazos/regras de reagendamento e organizacao de horarios/agendamentos. A existencia dessas capacidades esta aprovada; disponibilidade concreta de mentores/horarios, quantidade, duracao, frequencia, composicao dos pacotes e condicoes exatas ainda dependem da equipe.
 
-### Integração com os planos
+### Integracao com os planos
 
-A disponibilidade de mentorias pode variar conforme a modalidade de acesso do usuário, caso essa seja a regra comercial definida pela equipe.
+A mentoria com profissionais voluntarios e um beneficio do Premium. A relacao com o plano esta aprovada; disponibilidade, quantidade e duracao de sessoes, frequencia, pacotes e regras de reagendamento ainda dependem de definicao da equipe.
 
-Antes de implementar:
-- Identificar quais mentorias são gratuitas.
-- Identificar quais mentorias são pagas.
-- Verificar se existe cobrança por sessão ou inclusão em assinatura.
-- Verificar se há regras específicas para agendamento e cancelamento.
-- Identificar como o usuário acessa os serviços de mentoria.
-
-Não presumir que todas as mentorias são pagas ou que estão disponíveis em todos os planos.
+Antes de implementar, confirmar os detalhes operacionais e de acesso aprovados. Nao presumir regras alem do beneficio Premium documentado.
 
 ### Regras técnicas
 
@@ -413,7 +363,8 @@ São referências históricas e precisam ser conferidos nos Controllers atuais.
 | POST | `/api/objetivos/{objetivoId}/etapas` | Criar etapa |
 | GET | `/api/etapas/{etapaId}/tarefas` | Listar tarefas |
 | POST | `/api/etapas/{etapaId}/tarefas` | Criar tarefa |
-| PATCH | `/api/tarefas/{id}/conclusao` | Atualizar conclusão |
+| PATCH | /api/tarefas/{id}/conclusao | Atualizar conclusao |
+| PATCH | /api/tarefas/{id}/prazo | Atualizar ou limpar o prazo da tarefa |
 | DELETE | `/api/tarefas/{id}` | Excluir tarefa |
 
 Não inventar endpoints para assinaturas, pagamentos ou mentorias. Primeiro verificar o que já existe.
@@ -462,6 +413,12 @@ Entidades funcionais conhecidas:
 - Tarefa.
 
 Outras entidades podem ser necessárias para planos, assinaturas, pagamentos e mentorias, mas devem ser definidas com base nas regras reais da equipe.
+
+### Datas das tarefas
+
+O prazo e opcional; tarefas sem prazo continuam validas. A implementacao usa LocalDate no backend e YYYY-MM-DD no frontend, sem conversao para timestamp UTC/local. O endpoint PATCH /api/tarefas/{id}/prazo atualiza ou limpa o prazo; confirme o contrato nos controllers e DTOs.
+
+O Hibernate usa ddl-auto=none. A migracao V3 em src/main/resources/db/manual e manual. A coluna tarefas.prazo foi observada no banco local durante a validacao da Fase 2, mas isso nao prova que V3 a criou nem que outros ambientes ja foram migrados. Verifique o schema de cada ambiente antes de qualquer aplicacao.
 
 Antes de modificar tabelas:
 - Verificar como o projeto controla o schema.
@@ -658,4 +615,27 @@ Você deve preservar a arquitetura, manter a integração entre os dois reposit�
 7. Implementar soluções simples, seguras e sustentáveis.
 8. Testar antes de considerar qualquer tarefa concluída.
 
-Sempre trate o código atual como fonte de verdade e esta skill como o guia de contexto do projeto.
+Trate o codigo como fonte de verdade para o estado tecnico observado. Para regras de produto, siga as decisoes aprovadas registradas neste contexto; se o codigo divergir, descreva a divergencia e nao altere silenciosamente a regra.
+---
+
+## Historico e estado verificado das fases
+
+Este resumo descreve o workspace e validacoes reportadas; confira codigo, testes e banco no ambiente da tarefa.
+
+### Fase 1 — estabilizacao
+- No Front, os CTAs da landing/header usam onEntrar, o logout usa onClick, o Painel identifica o usuario autenticado e autenticacao usa requisicaoAPI com VITE_API_URL e fallback local.
+- No Backend, SecurityConfig desabilita CSRF globalmente no codigo atual. Isto registra implementacao observada, nao aprova ampliar ou reinterpretar a politica sem revisao.
+- O build de producao do Front foi reportado aprovado. ESLint terminou com codigo 1 e nao deve ser chamado de aprovado sem nova execucao e analise.
+
+### Fase 2 — prazos e calendario
+- Codigo presente: prazo opcional LocalDate, DTOs e service atualizados, PATCH para atualizar/limpar, criacao/edicao/limpeza nas Ilhas e exibicao de tarefas reais no calendario.
+- Validacao automatizada foi reportada aprovada; os relatorios atuais do Backend registram 7 testes sem falhas ou erros.
+- A coluna prazo existia no banco local na ultima consulta registrada; nao foi confirmado que o script V3 a criou. O script e manual; verifique cada ambiente.
+- A validacao visual manual do calendario permaneceu pendente no plano da Fase 2.
+
+### Decisoes pendentes
+- Fase 3 — Notas e árvore de objetivos: escopo autorizado em 2026-11-20. O código implementa CRUD autenticado em `/api/notas`, integração das notas diárias do Painel e `GET /api/objetivos/arvore`, preservando status e prazos das tarefas. Os testes automatizados do Front e Backend passaram nesta implementação.
+- A tabela `notas` não existia no MySQL local consultado. O script manual V4 foi criado, mas não executado; persistência real das notas e validação manual da interface dependem de aplicação autorizada da migração.
+- Gateway e webhooks de pagamento dependem da equipe.
+- Limites numericos de mapas por plano nao foram encontrados em fonte aprovada.
+- O codigo contem origem manual e enum para IA; a documentacao do banco descreve rascunhos de IA com aprovacao. Nao foi confirmado fluxo completo do produto nem limites de uso; nao tratar a estrutura como funcionalidade lancada ou regra comercial aprovada.

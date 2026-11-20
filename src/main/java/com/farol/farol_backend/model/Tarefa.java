@@ -2,6 +2,7 @@
 package com.farol.farol_backend.model;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -27,6 +28,9 @@ public class Tarefa {
 
     @Column(nullable = false)
     private String status;
+
+    @Column
+    private LocalDate prazo;
 
     @Column(name = "criado_em", nullable = false, updatable = false)
     private LocalDateTime criadoEm;
@@ -67,6 +71,10 @@ public class Tarefa {
         this.descricao = descricao;
     }
 
+    public String getStatus() {
+        return status;
+    }
+
     public Integer getOrdem() {
         return ordem;
     }
@@ -83,6 +91,14 @@ public class Tarefa {
         this.status = Boolean.TRUE.equals(concluida)
                 ? "CONCLUIDA"
                 : "NAO_INICIADA";
+    }
+
+    public LocalDate getPrazo() {
+        return prazo;
+    }
+
+    public void setPrazo(LocalDate prazo) {
+        this.prazo = prazo;
     }
 
     public LocalDateTime getCriadoEm() {

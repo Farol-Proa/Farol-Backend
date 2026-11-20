@@ -21,10 +21,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
-                .csrf(csrf -> csrf.ignoringRequestMatchers(
-                        "/api/usuarios/cadastro", "/api/usuarios/login",
-                        "/api/usuarios/verificar-email", "/api/usuarios/reenviar-verificacao",
-                        "/api/usuarios/solicitar-recuperacao", "/api/usuarios/redefinir-senha"))
+                .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/teste", "/api/usuarios/cadastro", "/api/usuarios/login",
                                 "/api/usuarios/verificar-email", "/api/usuarios/reenviar-verificacao",
