@@ -10,6 +10,9 @@ import com.farol.farol_backend.dto.EtapaCadastroDTO;
 import com.farol.farol_backend.dto.EtapaRespostaDTO;
 
 import java.util.List;
+import com.farol.farol_backend.dto.PosicaoIlhaDTO;
+import com.farol.farol_backend.dto.ConteudoIlhaDTO;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api")
@@ -33,6 +36,11 @@ public class EtapaController {
                         authentication.getName()
                 )
         );
+    }
+
+    @GetMapping("/etapas/{etapaId}")
+    public EtapaRespostaDTO buscarEtapa(@PathVariable Long etapaId, Authentication authentication) {
+        return etapaService.buscarEtapa(etapaId, authentication.getName());
     }
 
     @PostMapping("/objetivos/{objetivoId}/etapas")
@@ -76,5 +84,16 @@ public class EtapaController {
 
         return ResponseEntity.noContent().build();
     }
+
+    @PatchMapping("/etapas/{etapaId}/posicao")
+    public EtapaRespostaDTO atualizarPosicao(@PathVariable Long etapaId, @Valid @RequestBody PosicaoIlhaDTO dto, Authentication auth) {
+        return etapaService.atualizarPosicao(etapaId, dto, auth.getName());
+    }
+
+    @GetMapping("/etapas/{etapaId}/conteudo")
+    public ConteudoIlhaDTO conteudo(@PathVariable Long etapaId, Authentication auth) { return etapaService.conteudo(etapaId, auth.getName()); }
+
+    @PutMapping("/etapas/{etapaId}/conteudo")
+    public ConteudoIlhaDTO salvarConteudo(@PathVariable Long etapaId, @RequestBody ConteudoIlhaDTO dto, Authentication auth) { return etapaService.salvarConteudo(etapaId, dto, auth.getName()); }
 
 }

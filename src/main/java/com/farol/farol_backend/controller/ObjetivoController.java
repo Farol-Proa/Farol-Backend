@@ -3,6 +3,8 @@ package com.farol.farol_backend.controller;
 import com.farol.farol_backend.dto.ObjetivoCadastroDTO;
 import com.farol.farol_backend.dto.ObjetivoRespostaDTO;
 import com.farol.farol_backend.service.ObjetivoService;
+import com.farol.farol_backend.service.MapaArvoreService;
+import com.farol.farol_backend.dto.MapaArvoreDTO;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -16,9 +18,16 @@ import java.util.List;
 public class ObjetivoController {
 
     private final ObjetivoService objetivoService;
+    private final MapaArvoreService mapaArvoreService;
 
-    public ObjetivoController(ObjetivoService objetivoService) {
+    public ObjetivoController(ObjetivoService objetivoService, MapaArvoreService mapaArvoreService) {
         this.objetivoService = objetivoService;
+        this.mapaArvoreService = mapaArvoreService;
+    }
+
+    @GetMapping("/arvore")
+    public List<MapaArvoreDTO> arvore(Authentication authentication) {
+        return mapaArvoreService.listar(authentication.getName());
     }
 
     @GetMapping
@@ -33,6 +42,16 @@ public class ObjetivoController {
             Authentication authentication
     ) {
         return objetivoService.cadastrarObjetivo(dto, authentication.getName());
+    }
+
+    @GetMapping("/{id}")
+    public MapaArvoreDTO buscar(@PathVariable Long id, Authentication authentication) {
+        return mapaArvoreService.buscar(id, authentication.getName());
+    }
+
+    @PutMapping("/{id}")
+    public ObjetivoRespostaDTO atualizar(@PathVariable Long id, @RequestBody ObjetivoCadastroDTO dto, Authentication authentication) {
+        return objetivoService.atualizar(id, dto, authentication.getName());
     }
 
     @DeleteMapping("/{id}")

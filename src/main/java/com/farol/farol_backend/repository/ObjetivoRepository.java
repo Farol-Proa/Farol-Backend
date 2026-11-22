@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface ObjetivoRepository extends JpaRepository<Objetivo, Long> {
 
     List<Objetivo> findByUsuarioOrderByOrdemAsc(Usuario usuario);
+    List<Objetivo> findByUsuarioEmailOrderByOrdemAsc(String email);
 
     Optional<Objetivo> findByIdAndUsuarioEmail(Long id, String email);
 

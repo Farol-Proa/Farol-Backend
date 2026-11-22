@@ -42,6 +42,15 @@ public class Etapa {
     @Column
     private LocalDate prazo;
 
+    @Column(name = "posicao_x", nullable = false)
+    private Double posicaoX = 0.0;
+
+    @Column(name = "posicao_y", nullable = false)
+    private Double posicaoY = 0.0;
+
+    @Column(columnDefinition = "json")
+    private String conteudo;
+
     @Column(name = "criado_em", nullable = false, updatable = false)
     private LocalDateTime criadoEm;
 
@@ -116,6 +125,13 @@ public class Etapa {
     public LocalDateTime getAtualizadoEm() {
         return atualizadoEm;
     }
+
+    public Double getPosicaoX() { return posicaoX; }
+    public void setPosicaoX(Double posicaoX) { this.posicaoX = posicaoX; }
+    public Double getPosicaoY() { return posicaoY; }
+    public void setPosicaoY(Double posicaoY) { this.posicaoY = posicaoY; }
+    public String getConteudo() { return conteudo; }
+    public void setConteudo(String conteudo) { this.conteudo = conteudo; }
 
     @PrePersist
     protected void aoCriar() {

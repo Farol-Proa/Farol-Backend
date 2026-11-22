@@ -32,7 +32,7 @@ public class ObjetivoService {
     public List<ObjetivoRespostaDTO> listarObjetivos(String email) {
 
         Usuario usuario = usuarioRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+                .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado"));
 
         return objetivoRepository.findByUsuarioOrderByOrdemAsc(usuario)
                 .stream()
@@ -43,7 +43,7 @@ public class ObjetivoService {
     public ObjetivoRespostaDTO cadastrarObjetivo(ObjetivoCadastroDTO dto, String email) {
 
         Usuario usuario = usuarioRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+                .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado"));
 
         Objetivo objetivo = new Objetivo();
 
@@ -73,16 +73,35 @@ public class ObjetivoService {
     public void excluirObjetivo(Long objetivoId, String email) {
 
         Usuario usuario = usuarioRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("Usuário não encontrado"));
+                .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado"));
 
         Objetivo objetivo = objetivoRepository.findById(objetivoId)
-                .orElseThrow(() -> new RuntimeException("Objetivo não encontrado"));
+                .orElseThrow(() -> new IllegalArgumentException("Objetivo não encontrado"));
 
         if (!objetivo.getUsuario().getId().equals(usuario.getId())) {
-            throw new RuntimeException("Você não tem permissão para excluir este objetivo.");
+            throw new IllegalArgumentException("Você não tem permissão para excluir este objetivo.");
         }
 
         objetivoRepository.delete(objetivo);
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public ObjetivoRespostaDTO buscar(Long id, String email) {
+        return new ObjetivoRespostaDTO(objetivoRepository.findByIdAndUsuarioEmail(id, email)
+                .orElseThrow(() -> new IllegalArgumentException("Mapa não encontrado.")));
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public ObjetivoRespostaDTO atualizar(Long id, ObjetivoCadastroDTO dto, String email) {
+        Objetivo objetivo = objetivoRepository.findByIdAndUsuarioEmail(id, email)
+                .orElseThrow(() -> new IllegalArgumentException("Mapa não encontrado."));
+        objetivo.setTitulo(dto.getTitulo());
+        objetivo.setDescricao(dto.getDescricao());
+        objetivo.setPrazo(dto.getPrazo());
+        if (dto.getPrioridade() != null && !dto.getPrioridade().isBlank()) {
+            objetivo.setPrioridade(PrioridadeObjetivo.valueOf(dto.getPrioridade().toUpperCase()));
+        }
+        return new ObjetivoRespostaDTO(objetivoRepository.save(objetivo));
     }
 
 }

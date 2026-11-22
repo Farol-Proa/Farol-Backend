@@ -13,19 +13,26 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import com.farol.farol_backend.dto.PosicaoIlhaDTO;
+import com.farol.farol_backend.dto.ConteudoIlhaDTO;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class EtapaService {
 
     private final EtapaRepository etapaRepository;
     private final ObjetivoRepository objetivoRepository;
+    private final ObjectMapper objectMapper;
 
     public EtapaService(
             EtapaRepository etapaRepository,
-            ObjetivoRepository objetivoRepository
+            ObjetivoRepository objetivoRepository,
+            ObjectMapper objectMapper
     ) {
         this.etapaRepository = etapaRepository;
         this.objetivoRepository = objetivoRepository;
+        this.objectMapper = objectMapper;
     }
 
 
@@ -38,7 +45,7 @@ public class EtapaService {
         Objetivo objetivo = objetivoRepository
                 .findByIdAndUsuarioEmail(objetivoId, email)
                 .orElseThrow(() ->
-                        new RuntimeException("Objetivo não encontrado.")
+                        new IllegalArgumentException("Objetivo nÃƒÂ£o encontrado.")
                 );
 
         Etapa etapa = new Etapa();
@@ -75,7 +82,7 @@ public class EtapaService {
         Objetivo objetivo = objetivoRepository
                 .findByIdAndUsuarioEmail(objetivoId, email)
                 .orElseThrow(() ->
-                        new RuntimeException("Objetivo não encontrado.")
+                        new IllegalArgumentException("Objetivo nÃƒÂ£o encontrado.")
                 );
 
         return etapaRepository
@@ -83,6 +90,13 @@ public class EtapaService {
                 .stream()
                 .map(this::converterParaDTO)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public EtapaRespostaDTO buscarEtapa(Long etapaId, String email) {
+        Etapa etapa = etapaRepository.findByIdAndObjetivoUsuarioEmail(etapaId, email)
+                .orElseThrow(() -> new IllegalArgumentException("Ilha nÃ£o encontrada."));
+        return converterParaDTO(etapa);
     }
 
 
@@ -95,7 +109,7 @@ public class EtapaService {
         Etapa etapa = etapaRepository
                 .findByIdAndObjetivoUsuarioEmail(etapaId, email)
                 .orElseThrow(() ->
-                        new RuntimeException("Etapa não encontrada.")
+                        new IllegalArgumentException("Etapa nÃƒÂ£o encontrada.")
                 );
 
         if (dto.getTitulo() != null) {
@@ -127,7 +141,7 @@ public class EtapaService {
         Etapa etapa = etapaRepository
                 .findByIdAndObjetivoUsuarioEmail(etapaId, email)
                 .orElseThrow(() ->
-                        new RuntimeException("Etapa não encontrada.")
+                        new IllegalArgumentException("Etapa nÃƒÂ£o encontrada.")
                 );
 
         etapaRepository.delete(etapa);
@@ -143,8 +157,40 @@ public class EtapaService {
                 etapa.getStatus(),
                 etapa.getPrazo(),
                 etapa.getCriadoEm(),
-                etapa.getAtualizadoEm()
+                etapa.getAtualizadoEm(),
+                etapa.getPosicaoX(), etapa.getPosicaoY(), etapa.getConteudo()
         );
+    }
+
+    @Transactional
+    public EtapaRespostaDTO atualizarPosicao(Long id, PosicaoIlhaDTO dto, String email) {
+        if (!Double.isFinite(dto.x()) || !Double.isFinite(dto.y())) throw new IllegalArgumentException("Coordenadas invÃƒÂ¡lidas.");
+        Etapa e=etapaRepository.findByIdAndObjetivoUsuarioEmail(id,email).orElseThrow(()->new IllegalArgumentException("Ilha nÃƒÂ£o encontrada."));
+        e.setPosicaoX(dto.x()); e.setPosicaoY(dto.y()); return converterParaDTO(e);
+    }
+
+    @Transactional(readOnly=true)
+    public ConteudoIlhaDTO conteudo(Long id,String email) {
+        Etapa e=etapaRepository.findByIdAndObjetivoUsuarioEmail(id,email).orElseThrow(()->new IllegalArgumentException("Ilha nÃƒÂ£o encontrada."));
+        try { return new ConteudoIlhaDTO(e.getConteudo()==null?null:objectMapper.readTree(e.getConteudo())); }
+        catch(Exception ex){ throw new IllegalStateException("ConteÃƒÂºdo armazenado invÃƒÂ¡lido."); }
+    }
+
+    @Transactional
+    public ConteudoIlhaDTO salvarConteudo(Long id,ConteudoIlhaDTO dto,String email) {
+        Etapa e=etapaRepository.findByIdAndObjetivoUsuarioEmail(id,email).orElseThrow(()->new IllegalArgumentException("Ilha nÃƒÂ£o encontrada."));
+        JsonNode json=dto.conteudo(); validarConteudo(json);
+        e.setConteudo(json.toString()); return new ConteudoIlhaDTO(json);
+    }
+
+    private void validarConteudo(JsonNode json) {
+        if(json==null||!json.isObject()||json.path("schemaVersion").asInt(-1)!=1||!json.path("blocks").isArray()) throw new IllegalArgumentException("ConteÃƒÂºdo deve ter schemaVersion 1 e uma lista blocks.");
+        java.util.Set<String> ids=new java.util.HashSet<>(); java.util.Set<String> tipos=java.util.Set.of("paragraph","heading","list","callout","code","reference");
+        for(JsonNode b:json.path("blocks")) {
+            String id=b.path("id").asText(""); String type=b.path("type").asText("");
+            if(id.isBlank()||!ids.add(id)||!tipos.contains(type)||!b.path("content").isObject()) throw new IllegalArgumentException("Bloco invÃƒÂ¡lido: informe id ÃƒÂºnico, tipo aceito e content objeto.");
+            if(type.equals("reference")) { String url=b.path("content").path("url").asText(""); if(!url.matches("https?://[^\\s]+")) throw new IllegalArgumentException("ReferÃƒÂªncias externas devem usar http ou https."); }
+        }
     }
 
 

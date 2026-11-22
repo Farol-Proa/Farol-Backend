@@ -13,6 +13,9 @@ public class TarefaRespostaDTO {
     private Boolean concluida;
     private LocalDateTime criadoEm;
     private LocalDateTime atualizadoEm;
+    private Boolean obrigatoria;
+    private LocalDateTime prazo;
+    private String origemCriacao;
 
     public TarefaRespostaDTO(
             Long id,
@@ -23,6 +26,7 @@ public class TarefaRespostaDTO {
             Boolean concluida,
             LocalDateTime criadoEm,
             LocalDateTime atualizadoEm
+            , Boolean obrigatoria, LocalDateTime prazo, String origemCriacao
     ) {
         this.id = id;
         this.etapaId = etapaId;
@@ -32,6 +36,9 @@ public class TarefaRespostaDTO {
         this.concluida = concluida;
         this.criadoEm = criadoEm;
         this.atualizadoEm = atualizadoEm;
+        this.obrigatoria = obrigatoria;
+        this.prazo = prazo;
+        this.origemCriacao = origemCriacao;
     }
 
     public Long getId() {
@@ -65,4 +72,7 @@ public class TarefaRespostaDTO {
     public LocalDateTime getAtualizadoEm() {
         return atualizadoEm;
     }
+    public Boolean getObrigatoria() { return obrigatoria; }
+    public LocalDateTime getPrazo() { return prazo; }
+    public String getOrigemCriacao() { return origemCriacao; }
 }

@@ -16,6 +16,9 @@ public class EtapaRespostaDTO {
     private LocalDate prazo;
     private LocalDateTime criadoEm;
     private LocalDateTime atualizadoEm;
+    private Double posicaoX;
+    private Double posicaoY;
+    private String conteudo;
 
     public EtapaRespostaDTO(
             Long id,
@@ -26,7 +29,8 @@ public class EtapaRespostaDTO {
             StatusEtapa status,
             LocalDate prazo,
             LocalDateTime criadoEm,
-            LocalDateTime atualizadoEm
+            LocalDateTime atualizadoEm,
+            Double posicaoX, Double posicaoY, String conteudo
     ) {
         this.id = id;
         this.objetivoId = objetivoId;
@@ -37,6 +41,7 @@ public class EtapaRespostaDTO {
         this.prazo = prazo;
         this.criadoEm = criadoEm;
         this.atualizadoEm = atualizadoEm;
+        this.posicaoX=posicaoX; this.posicaoY=posicaoY; this.conteudo=conteudo;
     }
 
     public Long getId() {
@@ -74,4 +79,5 @@ public class EtapaRespostaDTO {
     public LocalDateTime getAtualizadoEm() {
         return atualizadoEm;
     }
+    public Double getPosicaoX(){return posicaoX;} public Double getPosicaoY(){return posicaoY;} public String getConteudo(){return conteudo;}
 }

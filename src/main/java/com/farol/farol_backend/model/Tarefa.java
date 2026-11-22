@@ -3,6 +3,7 @@ package com.farol.farol_backend.model;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import com.farol.farol_backend.model.OrigemCriacao;
 
 @Entity
 @Table(name = "tarefas")
@@ -27,6 +28,19 @@ public class Tarefa {
 
     @Column(nullable = false)
     private String status;
+
+    @Column(nullable = false)
+    private Boolean obrigatoria = true;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "origem_criacao", nullable = false)
+    private OrigemCriacao origemCriacao = OrigemCriacao.MANUAL;
+
+    @Column
+    private LocalDateTime prazo;
+
+    @Column(name = "concluida_em")
+    private LocalDateTime concluidaEm;
 
     @Column(name = "criado_em", nullable = false, updatable = false)
     private LocalDateTime criadoEm;
@@ -83,7 +97,15 @@ public class Tarefa {
         this.status = Boolean.TRUE.equals(concluida)
                 ? "CONCLUIDA"
                 : "NAO_INICIADA";
+        this.concluidaEm = Boolean.TRUE.equals(concluida) ? LocalDateTime.now() : null;
     }
+
+    public Boolean getObrigatoria() { return obrigatoria; }
+    public void setObrigatoria(Boolean obrigatoria) { this.obrigatoria = obrigatoria; }
+    public OrigemCriacao getOrigemCriacao() { return origemCriacao; }
+    public void setOrigemCriacao(OrigemCriacao origemCriacao) { this.origemCriacao = origemCriacao; }
+    public LocalDateTime getPrazo() { return prazo; }
+    public void setPrazo(LocalDateTime prazo) { this.prazo = prazo; }
 
     public LocalDateTime getCriadoEm() {
         return criadoEm;

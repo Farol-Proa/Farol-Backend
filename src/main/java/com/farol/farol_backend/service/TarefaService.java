@@ -35,11 +35,11 @@ public class TarefaService {
     ) {
         Etapa etapa = etapaRepository.findById(etapaId)
                 .orElseThrow(() ->
-                        new RuntimeException("Etapa não encontrada.")
+                        new IllegalArgumentException("Etapa não encontrada.")
                 );
 
         if (!etapaRepository.existsByIdAndObjetivoUsuarioEmail(etapaId, email)) {
-            throw new RuntimeException("Etapa não encontrada.");
+            throw new IllegalArgumentException("Etapa não encontrada.");
         }
 
         Tarefa tarefa = new Tarefa();
@@ -47,6 +47,8 @@ public class TarefaService {
         tarefa.setEtapa(etapa);
         tarefa.setTitulo(dto.getTitulo());
         tarefa.setDescricao(dto.getDescricao());
+        tarefa.setObrigatoria(dto.getObrigatoria() == null || dto.getObrigatoria());
+        tarefa.setPrazo(dto.getPrazo());
 
         if (dto.getOrdem() != null) {
             tarefa.setOrdem(dto.getOrdem());
@@ -65,7 +67,7 @@ public class TarefaService {
     public List<TarefaRespostaDTO> listarTarefas(Long etapaId, String email) {
 
         if (!etapaRepository.existsByIdAndObjetivoUsuarioEmail(etapaId, email)) {
-            throw new RuntimeException("Etapa não encontrada.");
+            throw new IllegalArgumentException("Etapa não encontrada.");
         }
 
         return tarefaRepository
@@ -83,12 +85,12 @@ public class TarefaService {
     ) {
         Tarefa tarefa = tarefaRepository.findById(tarefaId)
                 .orElseThrow(() ->
-                        new RuntimeException("Tarefa não encontrada.")
+                        new IllegalArgumentException("Tarefa não encontrada.")
                 );
 
         if (!etapaRepository.existsByIdAndObjetivoUsuarioEmail(
                 tarefa.getEtapa().getId(), email)) {
-            throw new RuntimeException("Tarefa não encontrada.");
+            throw new IllegalArgumentException("Tarefa não encontrada.");
         }
 
         tarefa.setConcluida(concluida);
@@ -99,15 +101,34 @@ public class TarefaService {
     }
 
     @Transactional
+    public TarefaRespostaDTO atualizar(Long id, TarefaCadastroDTO dto, String email) {
+        Tarefa tarefa = tarefaRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Tarefa não encontrada."));
+        if (!etapaRepository.existsByIdAndObjetivoUsuarioEmail(tarefa.getEtapa().getId(), email)) throw new IllegalArgumentException("Tarefa não encontrada.");
+        if (dto.getTitulo() != null) tarefa.setTitulo(dto.getTitulo());
+        tarefa.setDescricao(dto.getDescricao());
+        if (dto.getObrigatoria() != null) tarefa.setObrigatoria(dto.getObrigatoria());
+        tarefa.setPrazo(dto.getPrazo());
+        if (dto.getOrdem() != null) tarefa.setOrdem(dto.getOrdem());
+        return converterParaDTO(tarefaRepository.save(tarefa));
+    }
+
+    @Transactional
+    public TarefaRespostaDTO atualizarPrazo(Long id, java.time.LocalDateTime prazo, String email) {
+        Tarefa tarefa=tarefaRepository.findById(id).orElseThrow(()->new IllegalArgumentException("Tarefa não encontrada."));
+        if(!etapaRepository.existsByIdAndObjetivoUsuarioEmail(tarefa.getEtapa().getId(),email)) throw new IllegalArgumentException("Tarefa não encontrada.");
+        tarefa.setPrazo(prazo); return converterParaDTO(tarefaRepository.save(tarefa));
+    }
+
+    @Transactional
     public void excluirTarefa(Long tarefaId, String email) {
         Tarefa tarefa = tarefaRepository.findById(tarefaId)
                 .orElseThrow(() ->
-                        new RuntimeException("Tarefa não encontrada.")
+                        new IllegalArgumentException("Tarefa não encontrada.")
                 );
 
         if (!etapaRepository.existsByIdAndObjetivoUsuarioEmail(
                 tarefa.getEtapa().getId(), email)) {
-            throw new RuntimeException("Tarefa não encontrada.");
+            throw new IllegalArgumentException("Tarefa não encontrada.");
         }
 
         tarefaRepository.delete(tarefa);
@@ -124,6 +145,7 @@ public class TarefaService {
                 tarefa.getConcluida(),
                 tarefa.getCriadoEm(),
                 tarefa.getAtualizadoEm()
+                , tarefa.getObrigatoria(), tarefa.getPrazo(), tarefa.getOrigemCriacao().name()
         );
     }
 }
