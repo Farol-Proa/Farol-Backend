@@ -128,7 +128,7 @@ public class ContaTokenService {
                 + link + "</p></div>";
         try {
             MimeMessage mensagem = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mensagem, StandardCharsets.UTF_8.name());
+            MimeMessageHelper helper = new MimeMessageHelper(mensagem, true, StandardCharsets.UTF_8.name());
             helper.setFrom(remetente);
             helper.setTo(usuario.getEmail());
             helper.setSubject(assunto);
