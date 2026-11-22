@@ -21,9 +21,11 @@ import org.flywaydb.core.Flyway;
 import org.springframework.test.web.servlet.MockMvc;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.test.context.ActiveProfiles;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 class NotasHttpIntegrationTest {
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
