@@ -20,4 +20,13 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM Usuario u WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(:email))")
     Optional<Usuario> findByEmailForUpdate(@Param("email") String email);
+
+    @Query(value = "SELECT COUNT(*) FROM assinaturas a " +
+                   "JOIN planos p ON p.id = a.plano_id " +
+                   "WHERE a.usuario_id = :usuarioId " +
+                   "AND a.status = 'ATIVA' " +
+                   "AND UPPER(p.nome) LIKE '%PREMIUM%' " +
+                   "AND (a.fim_em IS NULL OR a.fim_em > CURRENT_TIMESTAMP)",
+           nativeQuery = true)
+    long countAssinaturasPremiumAtivas(@Param("usuarioId") Long usuarioId);
 }

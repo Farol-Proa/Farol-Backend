@@ -1,10 +1,13 @@
 package com.farol.farol_backend.controller;
 
+import com.farol.farol_backend.dto.GerarMapaIaRequestDTO;
 import com.farol.farol_backend.dto.ObjetivoCadastroDTO;
 import com.farol.farol_backend.dto.ObjetivoRespostaDTO;
 import com.farol.farol_backend.service.ObjetivoService;
 import com.farol.farol_backend.service.MapaArvoreService;
+import com.farol.farol_backend.service.ai.GenerationService;
 import com.farol.farol_backend.dto.MapaArvoreDTO;
+import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -19,10 +22,25 @@ public class ObjetivoController {
 
     private final ObjetivoService objetivoService;
     private final MapaArvoreService mapaArvoreService;
+    private final GenerationService generationService;
 
-    public ObjetivoController(ObjetivoService objetivoService, MapaArvoreService mapaArvoreService) {
+    public ObjetivoController(
+            ObjetivoService objetivoService,
+            MapaArvoreService mapaArvoreService,
+            GenerationService generationService
+    ) {
         this.objetivoService = objetivoService;
         this.mapaArvoreService = mapaArvoreService;
+        this.generationService = generationService;
+    }
+
+    @PostMapping("/gerar")
+    @ResponseStatus(HttpStatus.CREATED)
+    public MapaArvoreDTO gerarComIa(
+            @Valid @RequestBody GerarMapaIaRequestDTO dto,
+            Authentication authentication
+    ) {
+        return generationService.gerarMapa(dto, authentication.getName());
     }
 
     @GetMapping("/arvore")

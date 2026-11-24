@@ -1,0 +1,166 @@
+package com.farol.farol_backend.service.ai;
+
+import com.farol.farol_backend.dto.MapaArvoreDTO;
+import com.farol.farol_backend.dto.ai.MapaIaResponseDTO;
+import com.farol.farol_backend.model.*;
+import com.farol.farol_backend.repository.*;
+import com.farol.farol_backend.service.MapaArvoreService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class MapaPersistenceService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(MapaPersistenceService.class);
+
+    private final UsuarioRepository usuarioRepository;
+    private final ObjetivoRepository objetivoRepository;
+    private final EtapaRepository etapaRepository;
+    private final ConexaoEtapasRepository conexaoEtapasRepository;
+    private final TopicoRepository topicoRepository;
+    private final TarefaRepository tarefaRepository;
+    private final PlanoLimiteService planoLimiteService;
+    private final MapaArvoreService mapaArvoreService;
+
+    public MapaPersistenceService(
+            UsuarioRepository usuarioRepository,
+            ObjetivoRepository objetivoRepository,
+            EtapaRepository etapaRepository,
+            ConexaoEtapasRepository conexaoEtapasRepository,
+            TopicoRepository topicoRepository,
+            TarefaRepository tarefaRepository,
+            PlanoLimiteService planoLimiteService,
+            MapaArvoreService mapaArvoreService
+    ) {
+        this.usuarioRepository = usuarioRepository;
+        this.objetivoRepository = objetivoRepository;
+        this.etapaRepository = etapaRepository;
+        this.conexaoEtapasRepository = conexaoEtapasRepository;
+        this.topicoRepository = topicoRepository;
+        this.tarefaRepository = tarefaRepository;
+        this.planoLimiteService = planoLimiteService;
+        this.mapaArvoreService = mapaArvoreService;
+    }
+
+    @Transactional
+    public MapaArvoreDTO persistirMapaGerado(MapaIaResponseDTO sanitizado, String email) {
+        // Bloqueio pessimista por linha do usuário para evitar concorrência no limite de mapas
+        Usuario usuario = usuarioRepository.findByEmailForUpdate(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário não encontrado."));
+
+        if (!usuario.isEmailVerificado()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Confirme seu e-mail antes de gerar mapas de estudo com inteligência artificial.");
+        }
+
+        // Validação estrita do limite de mapas ativos sob lock
+        long mapasAtivos = objetivoRepository.countByUsuarioAndStatusNotIn(
+                usuario,
+                List.of(StatusObjetivo.CONCLUIDO, StatusObjetivo.CANCELADO)
+        );
+        int limite = planoLimiteService.obterLimiteMapasAtivos(usuario);
+        if (mapasAtivos >= limite) {
+            String plano = planoLimiteService.isPremium(usuario) ? "Premium" : "Freemium";
+            LOGGER.warn("Usuário {} atingiu o limite de mapas ativos ({}/{} no plano {})", email, mapasAtivos, limite, plano);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    String.format("Limite de mapas ativos atingido para o plano %s (%d/%d mapas ativos). Conclua ou cancele um mapa existente para criar novos.",
+                            plano, mapasAtivos, limite)
+            );
+        }
+
+        // 1. Persistir Objetivo
+        Objetivo objetivo = new Objetivo();
+        objetivo.setUsuario(usuario);
+        objetivo.setTitulo(sanitizado.titulo());
+        objetivo.setDescricao(sanitizado.descricao());
+        objetivo.setStatus(StatusObjetivo.NAO_INICIADO);
+        objetivo.setPrioridade(PrioridadeObjetivo.MEDIA);
+        objetivo.setOrigemCriacao(OrigemCriacao.IA);
+
+        int prazoDias = (sanitizado.prazoDias() != null && sanitizado.prazoDias() > 0) ? sanitizado.prazoDias() : 60;
+        objetivo.setPrazo(LocalDate.now().plusDays(prazoDias));
+        objetivo = objetivoRepository.save(objetivo);
+
+        // 2. Persistir Etapas, Tópicos e Tarefas
+        Map<String, Etapa> etapaPorTempId = new HashMap<>();
+
+        for (MapaIaResponseDTO.IlhaIaDTO ilhaIa : sanitizado.ilhas()) {
+            Etapa etapa = new Etapa();
+            etapa.setObjetivo(objetivo);
+            etapa.setTitulo(ilhaIa.titulo());
+            etapa.setDescricao(ilhaIa.descricao());
+            etapa.setOrdem(ilhaIa.ordem() != null ? ilhaIa.ordem() : 0);
+            etapa.setStatus(StatusEtapa.NAO_INICIADA);
+            etapa.setPosicaoX(ilhaIa.posicaoX() != null ? ilhaIa.posicaoX() : 0.0);
+            etapa.setPosicaoY(ilhaIa.posicaoY() != null ? ilhaIa.posicaoY() : 0.0);
+            etapa.setConteudo(ilhaIa.conteudo() != null ? ilhaIa.conteudo().toString() : null);
+            etapa = etapaRepository.save(etapa);
+
+            etapaPorTempId.put(ilhaIa.tempId(), etapa);
+
+            // Persistir Tópicos
+            if (ilhaIa.topicos() != null) {
+                int ordemTopico = 0;
+                for (MapaIaResponseDTO.TopicoIaDTO topicoIa : ilhaIa.topicos()) {
+                    Topico topico = new Topico(
+                            etapa,
+                            UUID.randomUUID().toString(),
+                            topicoIa.titulo(),
+                            topicoIa.descricao(),
+                            topicoIa.obrigatorio() != null ? topicoIa.obrigatorio() : true,
+                            ordemTopico++
+                    );
+                    topicoRepository.save(topico);
+                }
+            }
+
+            // Persistir Tarefas
+            if (ilhaIa.tarefas() != null) {
+                int ordemTarefa = 0;
+                for (MapaIaResponseDTO.TarefaIaDTO tarefaIa : ilhaIa.tarefas()) {
+                    Tarefa tarefa = new Tarefa();
+                    tarefa.setEtapa(etapa);
+                    tarefa.setTitulo(tarefaIa.titulo());
+                    tarefa.setDescricao(tarefaIa.descricao());
+                    tarefa.setObrigatoria(tarefaIa.obrigatoria() != null ? tarefaIa.obrigatoria() : true);
+                    tarefa.setConcluida(false);
+                    tarefa.setOrigemCriacao(OrigemCriacao.IA);
+                    tarefa.setOrdem(ordemTarefa++);
+
+                    int dias = (tarefaIa.diasAposInicio() != null && tarefaIa.diasAposInicio() >= 0)
+                            ? tarefaIa.diasAposInicio()
+                            : (etapa.getOrdem() * 7 + 3);
+                    tarefa.setPrazo(LocalDate.now().plusDays(dias).atTime(23, 59, 59));
+
+                    tarefaRepository.save(tarefa);
+                }
+            }
+        }
+
+        // 3. Persistir Conexões entre Etapas
+        if (sanitizado.conexoes() != null) {
+            for (MapaIaResponseDTO.ConexaoIaDTO conexaoIa : sanitizado.conexoes()) {
+                Etapa origem = etapaPorTempId.get(conexaoIa.origemTempId());
+                Etapa destino = etapaPorTempId.get(conexaoIa.destinoTempId());
+
+                if (origem != null && destino != null && !origem.getId().equals(destino.getId())) {
+                    ConexaoEtapas conexao = new ConexaoEtapas(objetivo, origem, destino);
+                    conexaoEtapasRepository.save(conexao);
+                }
+            }
+        }
+
+        LOGGER.info("Mapa de estudos ID {} gerado e persistido com sucesso para o usuário {}", objetivo.getId(), email);
+        return mapaArvoreService.buscar(objetivo.getId(), email);
+    }
+}
