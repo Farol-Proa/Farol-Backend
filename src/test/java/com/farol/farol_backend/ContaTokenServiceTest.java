@@ -10,141 +10,188 @@ import com.farol.farol_backend.model.Usuario;
 import com.farol.farol_backend.repository.SecurityTokenRepository;
 import com.farol.farol_backend.repository.UsuarioRepository;
 import com.farol.farol_backend.service.ContaTokenService;
-import jakarta.mail.BodyPart;
-import jakarta.mail.internet.MimeMessage;
-import jakarta.mail.internet.MimeMultipart;
+import com.farol.farol_backend.service.email.EmailService;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.Base64;
-import java.util.Locale;
+import java.util.HexFormat;
 import java.util.Optional;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.aop.framework.ProxyFactory;
-import org.springframework.mail.MailSendException;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
-import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.web.server.ResponseStatusException;
 
 class ContaTokenServiceTest {
     private static final String EMAIL = "aluno@test.invalid";
-    private static final String REMETENTE = "no-reply@farol.local";
-    private static final String FRONTEND_COM_BARRA = "http://localhost:5173/";
-    private static final String LINK_ESPERADO = "http://localhost:5173/?verify=";
+    private static final String FRONTEND_URL = "http://localhost:5173";
+    private static final String HMAC_SECRET = "TestHmacSecretKey12345678901234567890";
 
     private UsuarioRepository usuarios;
     private SecurityTokenRepository tokens;
-    private JavaMailSender mailSender;
+    private EmailService emailService;
+    private PasswordEncoder passwordEncoder;
     private ContaTokenService service;
     private Usuario usuario;
 
-    @BeforeEach void setup() {
+    @BeforeEach
+    void setup() {
         usuarios = mock(UsuarioRepository.class);
         tokens = mock(SecurityTokenRepository.class);
-        mailSender = mock(JavaMailSender.class);
-        when(mailSender.createMimeMessage()).thenAnswer(inv -> new JavaMailSenderImpl().createMimeMessage());
-        service = new ContaTokenService(usuarios, tokens, mailSender,
-                mock(PasswordEncoder.class), FRONTEND_COM_BARRA, REMETENTE);
+        emailService = mock(EmailService.class);
+        passwordEncoder = mock(PasswordEncoder.class);
+        service = new ContaTokenService(usuarios, tokens, emailService, passwordEncoder, FRONTEND_URL, HMAC_SECRET);
         usuario = novoUsuario(false);
+        when(usuarios.findByIdForUpdate(anyLong())).thenAnswer(inv -> Optional.of(usuario));
+        when(usuarios.findByEmailForUpdate(anyString())).thenAnswer(inv -> Optional.of(usuario));
     }
 
-    @Test void verificacaoInicialGeraTextoSimplesEHtmlComOMesmoTokenPersistido() throws Exception {
-        service.enviarVerificacaoInicial(usuario);
+    @Test
+    void construtorFalhaComMensagemClaraSeHmacSecretForVazio() {
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                new ContaTokenService(usuarios, tokens, emailService, passwordEncoder, FRONTEND_URL, ""));
+        assertTrue(ex.getMessage().contains("HMAC_SECRET é obrigatória"));
+    }
 
-        ArgumentCaptor<MimeMessage> mensagem = ArgumentCaptor.forClass(MimeMessage.class);
-        verify(mailSender).send(mensagem.capture());
-        MimeMessage enviada = mensagem.getValue();
-        enviada.saveChanges();
+    @Test
+    void construtorFalhaComMensagemClaraSeHmacSecretForMenorQue32Caracteres() {
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                new ContaTokenService(usuarios, tokens, emailService, passwordEncoder, FRONTEND_URL, "chave-curta-de-16"));
+        assertTrue(ex.getMessage().contains("no mínimo 32 caracteres"));
+    }
 
-        assertEquals(REMETENTE, enviada.getFrom()[0].toString());
-        assertEquals(EMAIL, enviada.getAllRecipients()[0].toString());
-        assertEquals("Confirme seu e-mail no Farol", enviada.getSubject());
+    @Test
+    void enviarCodigoVerificacaoGeraCodigo6DigitosPersisteHmacEEnviaEmail() {
+        when(tokens.findFirstByUsuarioIdAndTipoOrderByCriadoEmDesc(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL)))
+                .thenReturn(Optional.empty());
+        when(tokens.countByUsuario_IdAndTipoAndCriadoEmAfter(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL), any(LocalDateTime.class)))
+                .thenReturn(0L);
 
-        String texto = conteudo(enviada, "text/plain");
-        String html = conteudo(enviada, "text/html");
-        assertNotNull(texto, "a mensagem deve ter alternativa em texto simples");
-        assertNotNull(html, "a mensagem deve ter alternativa em HTML");
+        service.enviarCodigoVerificacao(usuario);
 
-        String token = extrairToken(texto);
-        assertTrue(texto.contains(LINK_ESPERADO + token));
-        assertTrue(html.contains("href='" + LINK_ESPERADO + token + "'"));
-        assertTrue(html.contains(LINK_ESPERADO + token), "o HTML deve repetir o link como fallback");
-        assertTrue(texto.contains("expira em 24 horas"));
+        // Invalida tokens anteriores
+        verify(tokens).invalidarAtivos(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL), any(LocalDateTime.class));
 
-        ArgumentCaptor<SecurityToken> registro = ArgumentCaptor.forClass(SecurityToken.class);
-        verify(tokens).save(registro.capture());
-        SecurityToken salvo = registro.getValue();
+        // Captura e-mail enviado
+        ArgumentCaptor<String> codigoCaptor = ArgumentCaptor.forClass(String.class);
+        verify(emailService).enviarCodigoVerificacao(eq(EMAIL), eq("Aluno"), codigoCaptor.capture(), eq(10));
+        String codigoGerado = codigoCaptor.getValue();
+        assertNotNull(codigoGerado);
+        assertTrue(codigoGerado.matches("^\\d{6}$"), "O código deve ser numérico com 6 dígitos");
+
+        // Captura token persistido
+        ArgumentCaptor<SecurityToken> tokenCaptor = ArgumentCaptor.forClass(SecurityToken.class);
+        verify(tokens).save(tokenCaptor.capture());
+        SecurityToken salvo = tokenCaptor.getValue();
+
         assertSame(usuario, salvo.getUsuario());
         assertEquals(SecurityTokenTipo.VERIFICACAO_EMAIL, salvo.getTipo());
-        assertEquals(hash(token), salvo.getTokenHash());
-        assertEquals(Duration.ofHours(24),
-                Duration.between(salvo.getCriadoEm(), salvo.getExpiraEm()));
+        assertEquals(0, salvo.getTentativas());
+        assertEquals(calcularHmacEsperado(usuario.getId(), codigoGerado), salvo.getTokenHash());
+        assertEquals(Duration.ofMinutes(10), Duration.between(salvo.getCriadoEm(), salvo.getExpiraEm()));
     }
 
-    @Test void reenvioUsaContaExistenteNormalizaEmailENaoCriaOutraConta() throws Exception {
+    @Test
+    void enviarCodigoVerificacaoRespeitaCooldownDe60Segundos() {
+        LocalDateTime agora = LocalDateTime.now();
+        SecurityToken tokenRecente = new SecurityToken(usuario, "hash", SecurityTokenTipo.VERIFICACAO_EMAIL, agora.minusSeconds(30), agora.plusMinutes(9));
+
+        when(tokens.findFirstByUsuarioIdAndTipoOrderByCriadoEmDesc(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL)))
+                .thenReturn(Optional.of(tokenRecente));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.enviarCodigoVerificacao(usuario));
+        assertTrue(ex.getMessage().contains("segundo(s) antes de solicitar um novo código"));
+        verify(tokens, never()).save(any());
+        verify(emailService, never()).enviarCodigoVerificacao(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void enviarCodigoVerificacaoRespeitaLimiteDe5PorHora() {
+        when(tokens.findFirstByUsuarioIdAndTipoOrderByCriadoEmDesc(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL)))
+                .thenReturn(Optional.empty());
+        when(tokens.countByUsuario_IdAndTipoAndCriadoEmAfter(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL), any(LocalDateTime.class)))
+                .thenReturn(5L);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.enviarCodigoVerificacao(usuario));
+        assertTrue(ex.getMessage().contains("Limite de 5 solicitações por hora atingido"));
+        verify(tokens, never()).save(any());
+    }
+
+    @Test
+    void verificarCodigoSucessoMarcaEmailVerificadoETokenUsado() {
+        String codigo = "123456";
+        String hash = calcularHmacEsperado(usuario.getId(), codigo);
+        LocalDateTime agora = LocalDateTime.now();
+        SecurityToken token = new SecurityToken(usuario, hash, SecurityTokenTipo.VERIFICACAO_EMAIL, agora.minusMinutes(1), agora.plusMinutes(9));
+
         when(usuarios.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(usuario));
-        when(tokens.countByUsuario_IdAndCriadoEmAfter(anyLong(), any(LocalDateTime.class))).thenReturn(0L);
+        when(tokens.findFirstByUsuarioIdAndTipoAndUsadoEmIsNullAndExpiraEmAfter(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(token));
 
-        service.reenviarVerificacao("  " + EMAIL.toUpperCase(Locale.ROOT) + "  ");
+        service.verificarCodigo(EMAIL, codigo);
 
-        verify(usuarios).findByEmailIgnoreCase(EMAIL);
-        verify(tokens).invalidarAtivos(anyLong(), eq(SecurityTokenTipo.VERIFICACAO_EMAIL),
-                any(LocalDateTime.class));
-        verify(tokens).save(any(SecurityToken.class));
-        verify(mailSender).send(any(MimeMessage.class));
-        verify(usuarios, never()).save(any());
+        assertTrue(usuario.isEmailVerificado());
+        assertNotNull(token.getUsadoEm());
+        verify(usuarios).save(usuario);
+        verify(tokens).save(token);
     }
 
-    @Test void reenvioNaoGeraTokenParaContaJaVerificada() {
+    @Test
+    void verificarCodigoIncorretoIncrementaTentativasERejeita() {
+        String codigoCorreto = "123456";
+        String codigoIncorreto = "654321";
+        String hash = calcularHmacEsperado(usuario.getId(), codigoCorreto);
+        LocalDateTime agora = LocalDateTime.now();
+        SecurityToken token = new SecurityToken(usuario, hash, SecurityTokenTipo.VERIFICACAO_EMAIL, agora.minusMinutes(1), agora.plusMinutes(9));
+        token.setTentativas(2);
+
+        when(usuarios.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(usuario));
+        when(tokens.findFirstByUsuarioIdAndTipoAndUsadoEmIsNullAndExpiraEmAfter(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(token));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.verificarCodigo(EMAIL, codigoIncorreto));
+        assertTrue(ex.getMessage().contains("Código incorreto. Você tem mais 2 tentativa(s)"));
+        assertEquals(3, token.getTentativas());
+        assertFalse(usuario.isEmailVerificado());
+        verify(tokens).save(token);
+        verify(usuarios, never()).save(usuario);
+    }
+
+    @Test
+    void verificarCodigoAtinge5TentativasBloqueiaToken() {
+        String codigoCorreto = "123456";
+        String codigoIncorreto = "654321";
+        String hash = calcularHmacEsperado(usuario.getId(), codigoCorreto);
+        LocalDateTime agora = LocalDateTime.now();
+        SecurityToken token = new SecurityToken(usuario, hash, SecurityTokenTipo.VERIFICACAO_EMAIL, agora.minusMinutes(1), agora.plusMinutes(9));
+        token.setTentativas(4);
+
+        when(usuarios.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(usuario));
+        when(tokens.findFirstByUsuarioIdAndTipoAndUsadoEmIsNullAndExpiraEmAfter(eq(usuario.getId()), eq(SecurityTokenTipo.VERIFICACAO_EMAIL), any(LocalDateTime.class)))
+                .thenReturn(Optional.of(token));
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.verificarCodigo(EMAIL, codigoIncorreto));
+        assertTrue(ex.getMessage().contains("Código bloqueado por excesso de tentativas"));
+        assertEquals(5, token.getTentativas());
+        assertNotNull(token.getUsadoEm());
+        assertFalse(usuario.isEmailVerificado());
+        verify(tokens).save(token);
+    }
+
+    @Test
+    void reenviarCodigoNaoFazNadaSeContaJaVerificada() {
         usuario.setEmailVerificado(true);
         when(usuarios.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(usuario));
 
-        service.reenviarVerificacao(EMAIL);
+        service.reenviarCodigo(EMAIL);
 
         verify(tokens, never()).save(any());
-        verify(mailSender, never()).send(any(MimeMessage.class));
-    }
-
-    @Test void reenvioRespeitaLimiteDeSolicitacoesPorHora() {
-        when(usuarios.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(usuario));
-        when(tokens.countByUsuario_IdAndCriadoEmAfter(anyLong(), any(LocalDateTime.class))).thenReturn(5L);
-
-        service.reenviarVerificacao(EMAIL);
-
-        verify(tokens, never()).save(any());
-        verify(mailSender, never()).send(any(MimeMessage.class));
-    }
-
-    @Test void falhaNoEnvioDeterminaRollbackDaTransacaoQuePersistiuOToken() {
-        doThrow(new MailSendException("SMTP indisponível")).when(mailSender).send(any(MimeMessage.class));
-        when(tokens.save(any(SecurityToken.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
-        TransactionStatus status = mock(TransactionStatus.class);
-        when(txManager.getTransaction(any())).thenReturn(status);
-
-        ProxyFactory proxyFactory = new ProxyFactory(service);
-        proxyFactory.setProxyTargetClass(true);
-        proxyFactory.addAdvice(new TransactionInterceptor(txManager,
-                new AnnotationTransactionAttributeSource()));
-        ContaTokenService transacional = (ContaTokenService) proxyFactory.getProxy();
-
-        assertThrows(MailSendException.class, () -> transacional.enviarVerificacaoInicial(usuario));
-
-        verify(tokens).save(any(SecurityToken.class));
-        verify(txManager).getTransaction(any());
-        verify(txManager).rollback(status);
-        verify(txManager, never()).commit(any());
+        verify(emailService, never()).enviarCodigoVerificacao(any(), any(), any(), anyInt());
     }
 
     private static Usuario novoUsuario(boolean verificado) {
@@ -156,33 +203,16 @@ class ContaTokenServiceTest {
         return usuario;
     }
 
-    private static String conteudo(MimeMessage mensagem, String tipo) throws Exception {
-        return procurar((MimeMultipart) mensagem.getContent(), tipo);
-    }
-
-    private static String procurar(MimeMultipart multipart, String tipo) throws Exception {
-        for (int i = 0; i < multipart.getCount(); i++) {
-            BodyPart parte = multipart.getBodyPart(i);
-            if (parte.isMimeType(tipo)) {
-                return parte.getContent().toString();
-            }
-            if (parte.isMimeType("multipart/*")) {
-                String encontrado = procurar((MimeMultipart) parte.getContent(), tipo);
-                if (encontrado != null) return encontrado;
-            }
+    private static String calcularHmacEsperado(Long usuarioId, String codigo) {
+        try {
+            String mensagem = usuarioId + ":" + codigo;
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec keySpec = new SecretKeySpec(HMAC_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            mac.init(keySpec);
+            byte[] rawHmac = mac.doFinal(mensagem.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(rawHmac);
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new RuntimeException(e);
         }
-        return null;
-    }
-
-    private static String extrairToken(String texto) {
-        Matcher correspondencia = Pattern.compile("verify=([A-Za-z0-9_-]+)").matcher(texto);
-        assertTrue(correspondencia.find(), "link de verificação não encontrado no e-mail");
-        return correspondencia.group(1);
-    }
-
-    private static String hash(String token) throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(token.getBytes(StandardCharsets.UTF_8));
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
     }
 }

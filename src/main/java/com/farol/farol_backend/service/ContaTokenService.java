@@ -5,76 +5,208 @@ import com.farol.farol_backend.model.SecurityTokenTipo;
 import com.farol.farol_backend.model.Usuario;
 import com.farol.farol_backend.repository.SecurityTokenRepository;
 import com.farol.farol_backend.repository.UsuarioRepository;
-import jakarta.mail.MessagingException;
-import jakarta.mail.internet.MimeMessage;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
-import java.time.LocalDateTime;
-import java.util.Base64;
+import com.farol.farol_backend.service.email.EmailService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.Optional;
+
 @Service
 public class ContaTokenService {
-    private static final int LIMITE_SOLICITACOES_POR_HORA = 5;
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ContaTokenService.class);
+
+    public static final int LIMITE_SOLICITACOES_POR_HORA = 5;
+    public static final int INTERVALO_MINIMO_REENVIO_SEGUNDOS = 60;
+    public static final int VALIDADE_CODIGO_MINUTOS = 10;
+    public static final int LIMITE_TENTATIVAS_INCORRETAS = 5;
+
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final UsuarioRepository usuarioRepository;
     private final SecurityTokenRepository tokenRepository;
-    private final JavaMailSender mailSender;
+    private final EmailService emailService;
     private final PasswordEncoder passwordEncoder;
     private final String frontendUrl;
-    private final String remetente;
+    private final String hmacSecret;
 
     public ContaTokenService(UsuarioRepository usuarioRepository,
                              SecurityTokenRepository tokenRepository,
-                             JavaMailSender mailSender,
+                             EmailService emailService,
                              PasswordEncoder passwordEncoder,
                              @Value("${farol.frontend-url}") String frontendUrl,
-                             @Value("${spring.mail.from}") String remetente) {
+                             @Value("${farol.security.hmac-secret:}") String hmacSecret) {
+        if (hmacSecret == null || hmacSecret.trim().isEmpty()) {
+            throw new IllegalStateException(
+                    "A variável de ambiente HMAC_SECRET é obrigatória e não foi configurada. Configure HMAC_SECRET antes de iniciar a aplicação.");
+        }
+        if (hmacSecret.trim().length() < 32) {
+            throw new IllegalStateException(
+                    "A chave HMAC_SECRET deve conter no mínimo 32 caracteres (256 bits) para garantir segurança criptográfica adequada.");
+        }
         this.usuarioRepository = usuarioRepository;
         this.tokenRepository = tokenRepository;
-        this.mailSender = mailSender;
+        this.emailService = emailService;
         this.passwordEncoder = passwordEncoder;
         this.frontendUrl = frontendUrl.replaceAll("/$", "");
-        this.remetente = remetente;
+        this.hmacSecret = hmacSecret.trim();
     }
 
     @Transactional
+    public void enviarCodigoVerificacao(Usuario usuario) {
+        // Bloqueia a linha do usuário para serializar todas as operações de token desta conta
+        Usuario usuarioBloqueado = usuarioRepository.findByIdForUpdate(usuario.getId())
+                .orElse(usuario);
+
+        LocalDateTime agora = LocalDateTime.now();
+
+        // 1. Valida intervalo mínimo de 60 segundos
+        Optional<SecurityToken> ultimo = tokenRepository.findFirstByUsuarioIdAndTipoOrderByCriadoEmDesc(
+                usuarioBloqueado.getId(), SecurityTokenTipo.VERIFICACAO_EMAIL);
+        if (ultimo.isPresent()) {
+            LocalDateTime proximoPermitido = ultimo.get().getCriadoEm().plusSeconds(INTERVALO_MINIMO_REENVIO_SEGUNDOS);
+            if (agora.isBefore(proximoPermitido)) {
+                long segundosRestantes = Math.max(1, Duration.between(agora, proximoPermitido).getSeconds());
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "Aguarde " + segundosRestantes + " segundo(s) antes de solicitar um novo código.");
+            }
+        }
+
+        // 2. Valida limite de 5 envios por hora
+        long enviosNaUltimaHora = tokenRepository.countByUsuario_IdAndTipoAndCriadoEmAfter(
+                usuarioBloqueado.getId(), SecurityTokenTipo.VERIFICACAO_EMAIL, agora.minusHours(1));
+        if (enviosNaUltimaHora >= LIMITE_SOLICITACOES_POR_HORA) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "Limite de 5 solicitações por hora atingido. Tente novamente mais tarde.");
+        }
+
+        // 3. Invalida tokens anteriores ativos
+        tokenRepository.invalidarAtivos(usuarioBloqueado.getId(), SecurityTokenTipo.VERIFICACAO_EMAIL, agora);
+
+        // 4. Gera código numérico de 6 dígitos com SecureRandom
+        String codigo = String.format("%06d", RANDOM.nextInt(1_000_000));
+
+        // 5. Calcula HMAC-SHA256 associando ao usuário
+        String hash = calcularHmac(usuarioBloqueado.getId(), codigo);
+
+        // 6. Salva no banco de dados com validade de 10 minutos
+        SecurityToken token = new SecurityToken(
+                usuarioBloqueado,
+                hash,
+                SecurityTokenTipo.VERIFICACAO_EMAIL,
+                agora,
+                agora.plusMinutes(VALIDADE_CODIGO_MINUTOS)
+        );
+        tokenRepository.save(token);
+
+        // 7. Envia via EmailService
+        emailService.enviarCodigoVerificacao(usuarioBloqueado.getEmail(), usuarioBloqueado.getNome(), codigo, VALIDADE_CODIGO_MINUTOS);
+    }
+
+    @Transactional
+    public void reenviarCodigo(String email) {
+        String emailNorm = normalizarEmail(email);
+        Optional<Usuario> usuarioOpt = usuarioRepository.findByEmailForUpdate(emailNorm);
+        if (usuarioOpt.isPresent()) {
+            Usuario usuario = usuarioOpt.get();
+            if (!usuario.isEmailVerificado()) {
+                enviarCodigoVerificacao(usuario);
+            }
+        }
+    }
+
+    @Transactional
+    public void verificarCodigo(String email, String codigo) {
+        if (email == null || email.isBlank() || codigo == null || !codigo.trim().matches("^\\d{6}$")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um e-mail e um código numérico de 6 dígitos válidos.");
+        }
+
+        String emailNorm = normalizarEmail(email);
+        Usuario usuario = usuarioRepository.findByEmailForUpdate(emailNorm)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Código de verificação inválido ou expirado."));
+
+        if (usuario.isEmailVerificado()) {
+            return;
+        }
+
+        LocalDateTime agora = LocalDateTime.now();
+
+        // Localiza token ativo bloqueando a linha para controle seguro de concorrência
+        SecurityToken token = tokenRepository.findFirstByUsuarioIdAndTipoAndUsadoEmIsNullAndExpiraEmAfter(
+                        usuario.getId(), SecurityTokenTipo.VERIFICACAO_EMAIL, agora)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Código de verificação inválido ou expirado."));
+
+        // Se já esgotou as tentativas permitidas
+        if (token.getTentativas() >= LIMITE_TENTATIVAS_INCORRETAS) {
+            token.setUsadoEm(agora);
+            tokenRepository.save(token);
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Código bloqueado por excesso de tentativas incorretas. Solicite um novo código.");
+        }
+
+        String hmacEsperado = calcularHmac(usuario.getId(), codigo.trim());
+
+        // Comparação segura em tempo constante contra ataques de timing
+        boolean confere = MessageDigest.isEqual(
+                token.getTokenHash().getBytes(StandardCharsets.UTF_8),
+                hmacEsperado.getBytes(StandardCharsets.UTF_8)
+        );
+
+        if (!confere) {
+            token.incrementarTentativas();
+            int restantes = LIMITE_TENTATIVAS_INCORRETAS - token.getTentativas();
+            if (restantes <= 0) {
+                token.setUsadoEm(agora);
+            }
+            tokenRepository.save(token);
+
+            if (restantes <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Código bloqueado por excesso de tentativas incorretas. Solicite um novo código.");
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Código incorreto. Você tem mais " + restantes + " tentativa(s).");
+        }
+
+        // Código correto: marca como usado e confirma o e-mail do usuário
+        token.setUsadoEm(agora);
+        tokenRepository.save(token);
+
+        usuario.setEmailVerificado(true);
+        usuarioRepository.save(usuario);
+        LOGGER.info("E-mail verificado com sucesso para a conta ID: {}", usuario.getId());
+    }
+
+    // Métodos para compatibilidade com fluxo inicial
+    @Transactional
     public void enviarVerificacaoInicial(Usuario usuario) {
-        emitirToken(usuario, SecurityTokenTipo.VERIFICACAO_EMAIL, 24,
-                "Confirme seu e-mail no Farol", "verify");
+        enviarCodigoVerificacao(usuario);
     }
 
     @Transactional
     public void reenviarVerificacao(String email) {
-        usuarioRepository.findByEmailIgnoreCase(normalizarEmail(email))
-                .filter(usuario -> !usuario.isEmailVerificado())
-                .filter(this::dentroDoLimite)
-                .ifPresent(usuario -> emitirToken(usuario, SecurityTokenTipo.VERIFICACAO_EMAIL,
-                        24, "Confirme seu e-mail no Farol", "verify"));
+        reenviarCodigo(email);
     }
 
-    @Transactional
-    public void solicitarRecuperacao(String email) {
-        usuarioRepository.findByEmailIgnoreCase(normalizarEmail(email))
-                .filter(this::dentroDoLimite)
-                .ifPresent(usuario -> emitirToken(usuario, SecurityTokenTipo.RECUPERACAO_SENHA,
-                        1, "Recuperação de senha — Farol", "reset"));
-    }
-
+    // Suporte legado para confirmação por link de 32 bytes (caso haja links em trânsito)
     @Transactional
     public void verificarEmail(String token) {
         LocalDateTime agora = LocalDateTime.now();
-        SecurityToken registro = buscarToken(token, SecurityTokenTipo.VERIFICACAO_EMAIL, agora);
+        SecurityToken registro = buscarTokenLegado(token, SecurityTokenTipo.VERIFICACAO_EMAIL, agora);
         registro.setUsadoEm(agora);
         Usuario usuario = registro.getUsuario();
         usuario.setEmailVerificado(true);
@@ -83,75 +215,70 @@ public class ContaTokenService {
     }
 
     @Transactional
+    public void solicitarRecuperacao(String email) {
+        String emailNorm = normalizarEmail(email);
+        usuarioRepository.findByEmailForUpdate(emailNorm)
+                .filter(this::dentroDoLimiteRecuperacao)
+                .ifPresent(usuario -> {
+                    LocalDateTime agora = LocalDateTime.now();
+                    tokenRepository.invalidarAtivos(usuario.getId(), SecurityTokenTipo.RECUPERACAO_SENHA, agora);
+
+                    byte[] bytes = new byte[32];
+                    RANDOM.nextBytes(bytes);
+                    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+                    tokenRepository.save(new SecurityToken(usuario, hashSha256(token), SecurityTokenTipo.RECUPERACAO_SENHA, agora,
+                            agora.plusHours(1)));
+
+                    String link = frontendUrl + "/?reset=" + token;
+                    emailService.enviarLinkRecuperacaoSenha(usuario.getEmail(), usuario.getNome(), link, 1);
+                });
+    }
+
+    @Transactional
     public void redefinirSenha(String token, String novaSenha) {
         LocalDateTime agora = LocalDateTime.now();
-        SecurityToken registro = buscarToken(token, SecurityTokenTipo.RECUPERACAO_SENHA, agora);
+        SecurityToken registro = buscarTokenLegado(token, SecurityTokenTipo.RECUPERACAO_SENHA, agora);
         Usuario usuario = registro.getUsuario();
+        usuarioRepository.findByIdForUpdate(usuario.getId());
         usuario.setSenhaHash(passwordEncoder.encode(novaSenha));
         usuario.setVersaoSeguranca(usuario.getVersaoSeguranca() + 1);
+        registro.setUsadoEm(agora);
+        tokenRepository.save(registro);
         usuarioRepository.save(usuario);
         tokenRepository.invalidarTodosAtivos(usuario.getId(), agora);
     }
 
-    private boolean dentroDoLimite(Usuario usuario) {
-        return tokenRepository.countByUsuario_IdAndCriadoEmAfter(
-                usuario.getId(), LocalDateTime.now().minusHours(1)) < LIMITE_SOLICITACOES_POR_HORA;
+    private boolean dentroDoLimiteRecuperacao(Usuario usuario) {
+        return tokenRepository.countByUsuario_IdAndTipoAndCriadoEmAfter(
+                usuario.getId(), SecurityTokenTipo.RECUPERACAO_SENHA, LocalDateTime.now().minusHours(1)) < LIMITE_SOLICITACOES_POR_HORA;
     }
 
-    private void emitirToken(Usuario usuario, SecurityTokenTipo tipo, int validadeHoras,
-                             String assunto, String parametroUrl) {
-        LocalDateTime agora = LocalDateTime.now();
-        tokenRepository.invalidarAtivos(usuario.getId(), tipo, agora);
-
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        tokenRepository.save(new SecurityToken(usuario, hash(token), tipo, agora,
-                agora.plusHours(validadeHoras)));
-
-        String link = frontendUrl + "/?" + parametroUrl + "=" + token;
-        String corpo = tipo == SecurityTokenTipo.VERIFICACAO_EMAIL
-                ? "Olá!\n\nConfirme seu endereço de e-mail para ativar sua conta Farol. "
-                  + "Este link expira em 24 horas.\n\n" + link
-                : "Olá!\n\nRecebemos uma solicitação para redefinir a senha da sua conta Farol.\n\n"
-                  + "Use o link abaixo para criar uma nova senha. Se você não solicitou essa alteração, ignore este e-mail.\n\n"
-                  + link + "\n\nEste link expira em 1 hora.";
-
-        String botao = tipo == SecurityTokenTipo.VERIFICACAO_EMAIL
-                ? "Verificar meu e-mail" : "Redefinir minha senha";
-        String html = "<div style='font-family:Arial,sans-serif;line-height:1.6;color:#18243a'>"
-                + "<p>Olá!</p><p>" + (tipo == SecurityTokenTipo.VERIFICACAO_EMAIL
-                ? "Confirme seu endereço de e-mail para ativar sua conta no Farol. Este link expira em 24 horas."
-                : "Recebemos uma solicitação para redefinir a senha da sua conta Farol. Se você não solicitou essa alteração, ignore este e-mail. Sua senha continuará a mesma. O link expira em 1 hora.")
-                + "</p><p><a href='" + link + "' style='display:inline-block;padding:12px 20px;border-radius:8px;background:#f5d547;color:#332a16;text-decoration:none;font-weight:bold'>"
-                + botao + "</a></p><p>Se o botão não funcionar, copie este endereço para o navegador:<br>"
-                + link + "</p></div>";
+    private String calcularHmac(Long usuarioId, String codigo) {
         try {
-            MimeMessage mensagem = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(mensagem, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(remetente);
-            helper.setTo(usuario.getEmail());
-            helper.setSubject(assunto);
-            helper.setText(corpo, html);
-            mailSender.send(mensagem);
-        } catch (MessagingException erro) {
-            throw new IllegalStateException("Não foi possível montar o e-mail de segurança.", erro);
+            Mac hmac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec secretKey = new SecretKeySpec(hmacSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            hmac.init(secretKey);
+            String payload = usuarioId + ":" + codigo;
+            byte[] rawHmac = hmac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(rawHmac);
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new IllegalStateException("Falha ao calcular HMAC do código de segurança", e);
         }
     }
 
-    private SecurityToken buscarToken(String token, SecurityTokenTipo tipo, LocalDateTime agora) {
+    private SecurityToken buscarTokenLegado(String token, SecurityTokenTipo tipo, LocalDateTime agora) {
         if (token == null || token.isBlank()) throw tokenInvalido();
         return tokenRepository.findFirstByTokenHashAndTipoAndUsadoEmIsNullAndExpiraEmAfter(
-                        hash(token), tipo, agora)
+                        hashSha256(token), tipo, agora)
                 .orElseThrow(this::tokenInvalido);
     }
 
     private ResponseStatusException tokenInvalido() {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "O link é inválido, expirou ou já foi utilizado.");
+                "O código ou link é inválido, expirou ou já foi utilizado.");
     }
 
-    private static String hash(String token) {
+    private static String hashSha256(String token) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(token.getBytes(StandardCharsets.UTF_8));

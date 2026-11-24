@@ -16,7 +16,16 @@ public interface SecurityTokenRepository extends JpaRepository<SecurityToken, Lo
     Optional<SecurityToken> findFirstByTokenHashAndTipoAndUsadoEmIsNullAndExpiraEmAfter(
             String tokenHash, SecurityTokenTipo tipo, LocalDateTime agora);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<SecurityToken> findFirstByUsuarioIdAndTipoAndUsadoEmIsNullAndExpiraEmAfter(
+            Long usuarioId, SecurityTokenTipo tipo, LocalDateTime agora);
+
+    Optional<SecurityToken> findFirstByUsuarioIdAndTipoOrderByCriadoEmDesc(
+            Long usuarioId, SecurityTokenTipo tipo);
+
     long countByUsuario_IdAndCriadoEmAfter(Long usuarioId, LocalDateTime desde);
+
+    long countByUsuario_IdAndTipoAndCriadoEmAfter(Long usuarioId, SecurityTokenTipo tipo, LocalDateTime desde);
 
     @Modifying
     @Query("update SecurityToken t set t.usadoEm = :agora " +

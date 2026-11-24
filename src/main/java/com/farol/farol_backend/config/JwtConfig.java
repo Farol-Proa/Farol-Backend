@@ -43,11 +43,19 @@ public class JwtConfig {
             var usuario = usuarioRepository.findByEmailIgnoreCase(jwt.getSubject());
             Object claim = jwt.getClaims().get("ver");
             int versao = claim instanceof Number numero ? numero.intValue() : 0;
-            if (usuario.isPresent() && usuario.get().getVersaoSeguranca() == versao) {
-                return OAuth2TokenValidatorResult.success();
+            if (usuario.isEmpty()) {
+                return OAuth2TokenValidatorResult.failure(new OAuth2Error(
+                        "invalid_token", "Usuário não encontrado.", null));
             }
-            return OAuth2TokenValidatorResult.failure(new OAuth2Error(
-                    "invalid_token", "A sessão foi invalidada.", null));
+            if (!usuario.get().isEmailVerificado()) {
+                return OAuth2TokenValidatorResult.failure(new OAuth2Error(
+                        "email_unverified", "O e-mail da conta precisa ser confirmado.", null));
+            }
+            if (usuario.get().getVersaoSeguranca() != versao) {
+                return OAuth2TokenValidatorResult.failure(new OAuth2Error(
+                        "invalid_token", "A sessão foi invalidada.", null));
+            }
+            return OAuth2TokenValidatorResult.success();
         };
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
                 JwtValidators.createDefaultWithIssuer("farol"), versaoSegurancaValidator));

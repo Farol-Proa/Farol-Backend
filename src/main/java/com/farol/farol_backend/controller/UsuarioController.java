@@ -6,6 +6,8 @@ import com.farol.farol_backend.dto.LoginRespostaDTO;
 import com.farol.farol_backend.dto.LoginUsuarioDTO;
 import com.farol.farol_backend.dto.ResetPasswordDTO;
 import com.farol.farol_backend.dto.TokenRequestDTO;
+import com.farol.farol_backend.dto.VerificarCodigoDTO;
+import com.farol.farol_backend.dto.ReenviarCodigoDTO;
 import com.farol.farol_backend.model.Usuario;
 import com.farol.farol_backend.security.JwtService;
 import com.farol.farol_backend.service.ContaTokenService;
@@ -41,12 +43,12 @@ public class UsuarioController {
     public ResponseEntity<Map<String, String>> cadastrar(
             @Valid @RequestBody CadastroUsuarioDTO dados) {
         Usuario usuario = usuarioService.cadastrarUsuario(dados);
-        String mensagem = "Cadastro recebido. Enviamos uma confirmação para seu e-mail.";
+        String mensagem = "Cadastro recebido. Enviamos um código de confirmação para seu e-mail.";
         try {
-            contaTokenService.enviarVerificacaoInicial(usuario);
-        } catch (MailException erro) {
-            LOGGER.warn("Não foi possível enviar o e-mail inicial de confirmação.");
-            mensagem = "Conta criada, mas não foi possível enviar o e-mail agora. Solicite um novo link.";
+            contaTokenService.enviarCodigoVerificacao(usuario);
+        } catch (Exception erro) {
+            LOGGER.warn("Não foi possível enviar o e-mail inicial de confirmação: {}", erro.getMessage());
+            mensagem = "Conta criada, mas não foi possível enviar o e-mail agora. Solicite um novo código.";
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "mensagem", mensagem));
@@ -57,6 +59,25 @@ public class UsuarioController {
         Usuario usuario = usuarioService.autenticarUsuario(dados.getEmail(), dados.getSenha());
         return ResponseEntity.ok(new LoginRespostaDTO(
                 usuarioService.converterParaResposta(usuario), jwtService.gerarToken(usuario)));
+    }
+
+    @PostMapping("/verificar-codigo")
+    public ResponseEntity<Map<String, String>> verificarCodigo(@Valid @RequestBody VerificarCodigoDTO dados) {
+        contaTokenService.verificarCodigo(dados.getEmail(), dados.getCodigo());
+        return ResponseEntity.ok(Map.of("mensagem", "E-mail confirmado com sucesso. Você já pode fazer login."));
+    }
+
+    @PostMapping("/reenviar-codigo")
+    public ResponseEntity<Map<String, String>> reenviarCodigo(@Valid @RequestBody ReenviarCodigoDTO dados) {
+        try {
+            contaTokenService.reenviarCodigo(dados.getEmail());
+        } catch (org.springframework.web.server.ResponseStatusException ex) {
+            throw ex;
+        } catch (Exception erro) {
+            LOGGER.warn("Não foi possível reenviar o código de confirmação por falha no serviço de e-mail: {}", erro.getMessage());
+        }
+        return ResponseEntity.ok(Map.of("mensagem",
+                "Se a conta precisar de confirmação, enviaremos um novo código."));
     }
 
     @PostMapping("/verificar-email")

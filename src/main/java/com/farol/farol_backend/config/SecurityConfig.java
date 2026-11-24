@@ -23,9 +23,12 @@ public class SecurityConfig {
         http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/teste", "/api/usuarios/cadastro", "/api/usuarios/login",
+                                "/api/usuarios/verificar-codigo", "/api/usuarios/reenviar-codigo",
                                 "/api/usuarios/verificar-email", "/api/usuarios/reenviar-verificacao",
-                                "/api/usuarios/solicitar-recuperacao", "/api/usuarios/redefinir-senha").permitAll()
+                                "/api/usuarios/solicitar-recuperacao", "/api/usuarios/redefinir-senha",
+                                "/api/mentoria/cadastro", "/api/mentoria/mentores").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())

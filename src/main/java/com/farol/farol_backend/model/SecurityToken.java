@@ -30,6 +30,9 @@ public class SecurityToken {
     @Column(name = "usado_em")
     private LocalDateTime usadoEm;
 
+    @Column(name = "tentativas", nullable = false)
+    private int tentativas = 0;
+
     protected SecurityToken() {}
 
     public SecurityToken(Usuario usuario, String tokenHash, SecurityTokenTipo tipo,
@@ -49,4 +52,7 @@ public class SecurityToken {
     public LocalDateTime getExpiraEm() { return expiraEm; }
     public LocalDateTime getUsadoEm() { return usadoEm; }
     public void setUsadoEm(LocalDateTime usadoEm) { this.usadoEm = usadoEm; }
+    public int getTentativas() { return tentativas; }
+    public void setTentativas(int tentativas) { this.tentativas = tentativas; }
+    public void incrementarTentativas() { this.tentativas++; }
 }
