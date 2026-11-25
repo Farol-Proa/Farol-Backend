@@ -28,7 +28,8 @@ public class SecurityConfig {
                                 "/api/usuarios/verificar-codigo", "/api/usuarios/reenviar-codigo",
                                 "/api/usuarios/verificar-email", "/api/usuarios/reenviar-verificacao",
                                 "/api/usuarios/solicitar-recuperacao", "/api/usuarios/redefinir-senha",
-                                "/api/mentoria/cadastro", "/api/mentoria/mentores").permitAll()
+                                "/api/mentoria/cadastro", "/api/mentoria/mentores",
+                                "/api/mentoria/decisao-admin/**").permitAll()
                         .anyRequest().authenticated())
                 .formLogin(form -> form.disable())
                 .httpBasic(basic -> basic.disable())

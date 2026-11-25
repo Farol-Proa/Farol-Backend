@@ -35,6 +35,12 @@ public class MentoriaController {
         return ResponseEntity.ok(resposta);
     }
 
+    @PostMapping("/solicitar-analise")
+    public ResponseEntity<java.util.Map<String, String>> solicitarAnalise(Authentication auth) {
+        mentoriaService.solicitarAnaliseMentor(auth.getName());
+        return ResponseEntity.ok(java.util.Map.of("mensagem", "Solicitação de análise enviada com sucesso para a equipe do Farol."));
+    }
+
     @GetMapping("/mentores")
     public ResponseEntity<List<PerfilMentorRespostaDTO>> listarMentoresAprovados() {
         return ResponseEntity.ok(mentoriaService.listarMentoresAprovados());
@@ -102,10 +108,24 @@ public class MentoriaController {
         return ResponseEntity.ok(mentoriaService.encerrarVinculo(id, auth.getName()));
     }
 
+    @GetMapping("/decisao-admin/detalhes")
+    public ResponseEntity<DetalhesDecisaoMentorDTO> obterDetalhesDecisao(
+            @RequestParam("token") String token) {
+        return ResponseEntity.ok(mentoriaService.obterDetalhesDecisaoPorToken(token));
+    }
+
+    @PostMapping("/decisao-admin/executar")
+    public ResponseEntity<ResultadoDecisaoMentorDTO> executarDecisao(
+            @Valid @RequestBody ExecutarDecisaoMentorDTO dto) {
+        return ResponseEntity.ok(mentoriaService.executarDecisaoPorToken(dto));
+    }
+
     @PatchMapping("/admin/mentores/{id}/status")
     public ResponseEntity<PerfilMentorRespostaDTO> atualizarStatusMentor(
             @PathVariable Long id,
-            @Valid @RequestBody AtualizarStatusMentorDTO dto) {
-        return ResponseEntity.ok(mentoriaService.atualizarStatusMentor(id, dto));
+            @Valid @RequestBody AtualizarStatusMentorDTO dto,
+            Authentication auth) {
+        String emailSolicitante = auth != null ? auth.getName() : null;
+        return ResponseEntity.ok(mentoriaService.atualizarStatusMentor(id, dto, emailSolicitante));
     }
 }
