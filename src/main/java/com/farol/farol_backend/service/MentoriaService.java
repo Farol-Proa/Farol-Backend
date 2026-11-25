@@ -12,8 +12,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
@@ -96,25 +94,7 @@ public class MentoriaService {
         PerfilMentor salvo = perfilMentorRepository.save(perfil);
 
         if (novoUsuario) {
-            final Usuario usuarioFinal = usuario;
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        try {
-                            contaTokenService.enviarCodigoVerificacao(usuarioFinal);
-                        } catch (Exception erro) {
-                            LOGGER.warn("Não foi possível enviar o código de verificação para o novo mentor: {}", usuarioFinal.getEmail(), erro);
-                        }
-                    }
-                });
-            } else {
-                try {
-                    contaTokenService.enviarCodigoVerificacao(usuarioFinal);
-                } catch (Exception erro) {
-                    LOGGER.warn("Não foi possível enviar o código de verificação para o novo mentor: {}", usuarioFinal.getEmail(), erro);
-                }
-            }
+            contaTokenService.enviarCodigoVerificacao(usuario);
         }
 
         return new PerfilMentorRespostaDTO(salvo);

@@ -142,7 +142,7 @@ class MentoriaServiceTest {
     }
 
     @Test
-    void cadastrarMentorFalhaAoEnviarEmailNaoImpedeCadastroDoMentor() {
+    void cadastrarMentorFalhaAoEnviarEmailPropagaExcecaoParaRollback() {
         CadastroMentorDTO dto = new CadastroMentorDTO();
         dto.setNome("Mentor SMTP Off");
         dto.setEmail("mentor_smtpoff@teste.com");
@@ -170,10 +170,10 @@ class MentoriaServiceTest {
         doThrow(new org.springframework.mail.MailSendException("SMTP indisponível"))
                 .when(contaTokenService).enviarCodigoVerificacao(any());
 
-        PerfilMentorRespostaDTO resposta = mentoriaService.cadastrarMentor(dto, null);
-
-        assertNotNull(resposta);
-        assertEquals(StatusMentor.PENDENTE, resposta.getStatus());
-        verify(perfilMentorRepository).save(any(PerfilMentor.class));
+        assertThrows(
+                org.springframework.mail.MailSendException.class,
+                () -> mentoriaService.cadastrarMentor(dto, null)
+        );
+        verify(contaTokenService).enviarCodigoVerificacao(any(Usuario.class));
     }
 }
