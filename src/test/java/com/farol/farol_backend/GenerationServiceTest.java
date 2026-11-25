@@ -48,6 +48,8 @@ class GenerationServiceTest {
     @Mock
     private AiProviderManager aiProviderManager;
     @Mock
+    private PlanoRepository planoRepository;
+    @Mock
     private MapaArvoreService mapaArvoreService;
 
     private PlanoLimiteService planoLimiteService;
@@ -55,9 +57,24 @@ class GenerationServiceTest {
     private AiResponseValidator aiResponseValidator;
     private GenerationService generationService;
 
+    private Plano criarPlanoMock(Long id, String nome, int limiteMapas) {
+        Plano plano = new Plano();
+        plano.setId(id);
+        plano.setNome(nome);
+        plano.setAtivo(true);
+        LimitesPlano limites = new LimitesPlano();
+        limites.setId(id);
+        limites.setPlano(plano);
+        limites.setMaxObjetivos(limiteMapas);
+        limites.setMaxSolicitacoesIaMes(10);
+        limites.setMaxTokensIaMes(500000L);
+        plano.setLimitesPlano(limites);
+        return plano;
+    }
+
     @BeforeEach
     void setUp() {
-        planoLimiteService = new PlanoLimiteService(usuarioRepository);
+        planoLimiteService = new PlanoLimiteService(planoRepository, objetivoRepository);
         mapaPersistenceService = new MapaPersistenceService(
                 usuarioRepository,
                 objetivoRepository,
@@ -108,8 +125,10 @@ class GenerationServiceTest {
         usuario.setEmail("free@farol.local");
         usuario.setEmailVerificado(true);
 
+        Plano freemium = criarPlanoMock(1L, "Freemium", 4);
         when(usuarioRepository.findByEmailIgnoreCase("free@farol.local")).thenReturn(Optional.of(usuario));
-        when(usuarioRepository.countAssinaturasPremiumAtivas(10L)).thenReturn(0L); // Freemium
+        when(planoRepository.findPlanoPremiumAtivoPorUsuarioId(10L)).thenReturn(Optional.empty());
+        when(planoRepository.findByNomeIgnoreCaseAndAtivoTrue("Freemium")).thenReturn(Optional.of(freemium));
         when(objetivoRepository.countByUsuarioAndStatusNotIn(eq(usuario), any())).thenReturn(4L); // Já tem 4 ativos
 
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Novo Objetivo", "Iniciante", null, 10, 8, null);
@@ -132,8 +151,9 @@ class GenerationServiceTest {
         usuario.setEmail("premium@farol.local");
         usuario.setEmailVerificado(true);
 
+        Plano premium = criarPlanoMock(2L, "PREMIUM MENSAL", 8);
         when(usuarioRepository.findByEmailIgnoreCase("premium@farol.local")).thenReturn(Optional.of(usuario));
-        when(usuarioRepository.countAssinaturasPremiumAtivas(20L)).thenReturn(1L); // Premium
+        when(planoRepository.findPlanoPremiumAtivoPorUsuarioId(20L)).thenReturn(Optional.of(premium));
         when(objetivoRepository.countByUsuarioAndStatusNotIn(eq(usuario), any())).thenReturn(8L); // Já tem 8 ativos
 
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("9º Mapa", "Iniciante", null, 10, 8, null);
@@ -144,7 +164,7 @@ class GenerationServiceTest {
         );
 
         assertEquals(400, ex.getStatusCode().value());
-        assertTrue(ex.getReason().contains("Limite de mapas ativos atingido para o plano Premium (8/8 mapas ativos)"));
+        assertTrue(ex.getReason().contains("Limite de mapas ativos atingido para o plano PREMIUM MENSAL (8/8 mapas ativos)"));
         verifyNoInteractions(aiProviderManager);
     }
 
@@ -156,9 +176,11 @@ class GenerationServiceTest {
         usuario.setEmail("verificado@farol.local");
         usuario.setEmailVerificado(true);
 
+        Plano freemium = criarPlanoMock(1L, "Freemium", 4);
         when(usuarioRepository.findByEmailIgnoreCase("verificado@farol.local")).thenReturn(Optional.of(usuario));
         when(usuarioRepository.findByEmailForUpdate("verificado@farol.local")).thenReturn(Optional.of(usuario));
-        when(usuarioRepository.countAssinaturasPremiumAtivas(1L)).thenReturn(0L); // Freemium
+        when(planoRepository.findPlanoPremiumAtivoPorUsuarioId(1L)).thenReturn(Optional.empty());
+        when(planoRepository.findByNomeIgnoreCaseAndAtivoTrue("Freemium")).thenReturn(Optional.of(freemium));
         when(objetivoRepository.countByUsuarioAndStatusNotIn(eq(usuario), any())).thenReturn(2L); // Tem 2 de 4 ativos
 
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Aprender Spring Boot", "Iniciante", "Java", 10, 8, "Prática");

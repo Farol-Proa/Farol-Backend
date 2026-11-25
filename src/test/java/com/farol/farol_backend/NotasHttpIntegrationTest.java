@@ -60,6 +60,7 @@ class NotasHttpIntegrationTest {
         Usuario u = new Usuario();
         u.setNome("Teste"); u.setEmail(address); u.setSenhaHash("hash");
         u.setDataNascimento(LocalDate.of(2000, 1, 1)); u.setStatus(StatusUsuario.ATIVO);
+        u.setEmailVerificado(true);
         u.setCriadoEm(LocalDateTime.now()); u.setAtualizadoEm(LocalDateTime.now());
         usuarios.saveAndFlush(u);
     }
@@ -122,7 +123,7 @@ class NotasHttpIntegrationTest {
     }
 
     @Test void flywayV4ESchemaFisicoEstaoAplicadosNoBancoFarol() {
-        assertEquals("farol", jdbc.queryForObject("select database()", String.class));
+        assertEquals("farol_test", jdbc.queryForObject("select database()", String.class));
         var versions = java.util.Arrays.stream(flyway.info().all()).map(info -> info.getVersion().getVersion()).toList();
         assertTrue(versions.containsAll(java.util.List.of("1", "2", "3", "4")), versions.toString());
         for (String version : java.util.List.of("1", "2", "3", "4"))

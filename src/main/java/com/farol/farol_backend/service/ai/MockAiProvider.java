@@ -2,6 +2,7 @@ package com.farol.farol_backend.service.ai;
 
 import com.farol.farol_backend.dto.GerarMapaIaRequestDTO;
 import com.farol.farol_backend.dto.ai.MapaIaResponseDTO;
+import com.farol.farol_backend.dto.ai.RespostaIaCompletaDTO;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -30,6 +31,11 @@ public class MockAiProvider implements AiProvider {
 
     @Override
     public MapaIaResponseDTO gerarMapa(GerarMapaIaRequestDTO request) {
+        return gerarMapaCompleto(request).mapa();
+    }
+
+    @Override
+    public RespostaIaCompletaDTO gerarMapaCompleto(GerarMapaIaRequestDTO request) {
         String tema = (request != null && request.getTitulo() != null && !request.getTitulo().isBlank())
                 ? request.getTitulo().trim()
                 : "Plano de Estudos";
@@ -120,7 +126,7 @@ public class MockAiProvider implements AiProvider {
                 )
         );
 
-        return new MapaIaResponseDTO(
+        MapaIaResponseDTO mapa = new MapaIaResponseDTO(
                 "Trilha: " + tema,
                 "Plano de estudos estruturado gerado para apoiar seu objetivo em " + tema + ".",
                 prazoDias,
@@ -130,5 +136,10 @@ public class MockAiProvider implements AiProvider {
                         new MapaIaResponseDTO.ConexaoIaDTO("ilha-2", "ilha-3")
                 )
         );
+
+        int promptTokens = Math.max(150, tema.length() * 5);
+        int completionTokens = 850;
+
+        return new RespostaIaCompletaDTO(mapa, promptTokens, completionTokens, "mock-pedagogico", "Mock", null);
     }
 }

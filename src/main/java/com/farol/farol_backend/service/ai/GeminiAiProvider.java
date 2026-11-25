@@ -2,8 +2,10 @@ package com.farol.farol_backend.service.ai;
 
 import com.farol.farol_backend.dto.GerarMapaIaRequestDTO;
 import com.farol.farol_backend.dto.ai.MapaIaResponseDTO;
+import com.farol.farol_backend.dto.ai.RespostaIaCompletaDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -36,9 +38,10 @@ public class GeminiAiProvider implements AiProvider {
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
 
+    @Autowired
     public GeminiAiProvider(
             @Value("${farol.ai.gemini.api-key:}") String apiKey,
-            @Value("${farol.ai.gemini.model:gemini-2.5-flash}") String model,
+            @Value("${farol.ai.gemini.model:gemini-3.8-flash}") String model,
             @Value("${farol.ai.gemini.timeout-seconds:35}") int timeoutSeconds,
             ObjectMapper objectMapper
     ) {
@@ -53,7 +56,7 @@ public class GeminiAiProvider implements AiProvider {
             RestClient restClient
     ) {
         this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.model = model != null && !model.isBlank() ? model.trim() : "gemini-2.5-flash";
+        this.model = model != null && !model.isBlank() ? model.trim() : "gemini-3.8-flash";
         this.timeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : 35;
         this.objectMapper = objectMapper;
 
@@ -82,15 +85,56 @@ public class GeminiAiProvider implements AiProvider {
 
     @Override
     public MapaIaResponseDTO gerarMapa(GerarMapaIaRequestDTO request) {
+        return gerarMapaCompleto(request).mapa();
+    }
+
+    @Override
+    public RespostaIaCompletaDTO gerarMapaCompleto(GerarMapaIaRequestDTO request) {
         if (!estaDisponivel()) {
             LOGGER.warn("Chave da Google Gemini API não está configurada no servidor.");
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "O serviço de inteligência artificial não está habilitado no servidor.");
         }
 
-        // Endpoint oficial sem parâmetros de autenticação na query string
+        try {
+            return executarRequisicaoGemini(request, this.model);
+        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden erro) {
+            LOGGER.error("Falha de autenticação/permissão na Google Gemini API (HTTP {}). Chave de API inválida ou sem permissão.", erro.getStatusCode());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Serviço de inteligência artificial indisponível por falha de configuração de acesso.");
+
+        } catch (HttpClientErrorException.TooManyRequests erro) {
+            LOGGER.warn("Cota ou rate limit da Google Gemini API excedido (HTTP 429).");
+            Long retryAfter = extrairRetryAfterSegundos(erro.getResponseHeaders());
+            throw new AiRateLimitException("A cota de inteligência artificial foi atingida temporariamente. Aguarde um minuto e tente novamente.", retryAfter);
+
+        } catch (HttpClientErrorException.BadRequest erro) {
+            LOGGER.error("Parâmetros inválidos enviados à Google Gemini API (HTTP 400). Detalhes: {}", sanitizarErro(erro.getResponseBodyAsString()));
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Não foi possível processar a solicitação com os parâmetros informados. Verifique os dados e tente novamente.");
+
+        } catch (HttpClientErrorException.NotFound erro) {
+            LOGGER.error("Modelo de IA '{}' não encontrado na Google Gemini API (HTTP 404). Detalhes: {}", model, sanitizarErro(erro.getResponseBodyAsString()));
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "O modelo de inteligência artificial configurado ('" + model + "') não foi encontrado no provedor Google.");
+
+        } catch (HttpServerErrorException erro) {
+            LOGGER.error("Google Gemini API retornou erro de servidor (HTTP {}). Detalhes: {}", erro.getStatusCode(), sanitizarErro(erro.getResponseBodyAsString()));
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "O serviço de inteligência artificial está temporariamente instável. Tente novamente em instantes.");
+
+        } catch (ResourceAccessException erro) {
+            LOGGER.error("Timeout ou falha de conectividade com a Google Gemini API após {}s.", timeoutSeconds);
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "O serviço de inteligência artificial demorou para responder. Tente novamente.");
+
+        } catch (ResponseStatusException erro) {
+            throw erro;
+
+        } catch (Exception erro) {
+            LOGGER.error("Falha ao processar resposta da Google Gemini API: {}", erro.getMessage());
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "A inteligência artificial retornou um formato inesperado: " + erro.getMessage());
+        }
+    }
+
+    private RespostaIaCompletaDTO executarRequisicaoGemini(GerarMapaIaRequestDTO request, String modeloAlvo) throws Exception {
         String url = String.format(
                 "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent",
-                model
+                modeloAlvo
         );
 
         ObjectNode requestBody = objectMapper.createObjectNode();
@@ -104,51 +148,46 @@ public class GeminiAiProvider implements AiProvider {
         generationConfig.put("temperature", 0.2);
         generationConfig.set("responseSchema", criarResponseSchema());
 
+        LOGGER.info("Enviando requisição de geração de mapa para o modelo Gemini: {}", modeloAlvo);
+
+        String responseJson = restClient.post()
+                .uri(url)
+                .header("x-goog-api-key", apiKey)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(requestBody.toString())
+                .retrieve()
+                .body(String.class);
+
+        MapaIaResponseDTO resultado = extrairEResolverJson(responseJson);
+
+        int promptTokens = 0;
+        int completionTokens = 0;
         try {
-            LOGGER.info("Enviando requisição de geração de mapa para o modelo Gemini: {}", model);
-
-            String responseJson = restClient.post()
-                    .uri(url)
-                    .header("x-goog-api-key", apiKey)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(requestBody.toString())
-                    .retrieve()
-                    .body(String.class);
-
-            MapaIaResponseDTO resultado = extrairEResolverJson(responseJson);
-            LOGGER.info("Mapa gerado com sucesso pelo Gemini ({} ilhas, {} conexões).",
-                    resultado.ilhas() != null ? resultado.ilhas().size() : 0,
-                    resultado.conexoes() != null ? resultado.conexoes().size() : 0);
-            return resultado;
-
-        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden erro) {
-            LOGGER.error("Falha de autenticação/permissão na Google Gemini API (HTTP {}). Chave de API inválida ou sem permissão.", erro.getStatusCode());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Serviço de inteligência artificial indisponível por falha de configuração de acesso.");
-
-        } catch (HttpClientErrorException.TooManyRequests erro) {
-            LOGGER.warn("Cota ou rate limit da Google Gemini API excedido (HTTP 429).");
-            Long retryAfter = extrairRetryAfterSegundos(erro.getResponseHeaders());
-            throw new AiRateLimitException("A cota de inteligência artificial foi atingida temporariamente. Aguarde um minuto e tente novamente.", retryAfter);
-
-        } catch (HttpClientErrorException.BadRequest erro) {
-            LOGGER.error("Parâmetros inválidos enviados à Google Gemini API (HTTP 400).");
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Não foi possível processar a solicitação com os parâmetros informados. Verifique os dados e tente novamente.");
-
-        } catch (HttpServerErrorException erro) {
-            LOGGER.error("Google Gemini API retornou erro de servidor (HTTP {}).", erro.getStatusCode());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "O serviço de inteligência artificial está temporariamente instável. Tente novamente em instantes.");
-
-        } catch (ResourceAccessException erro) {
-            LOGGER.error("Timeout ou falha de conectividade com a Google Gemini API após {}s.", timeoutSeconds);
-            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "O serviço de inteligência artificial demorou para responder. Tente novamente.");
-
-        } catch (ResponseStatusException erro) {
-            throw erro;
-
-        } catch (Exception erro) {
-            LOGGER.error("Resposta da Google Gemini API foi nula, malformada ou não pôde ser desserializada.");
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "A inteligência artificial retornou um formato inesperado. Tente gerar novamente.");
+            JsonNode root = objectMapper.readTree(responseJson);
+            JsonNode usage = root.path("usageMetadata");
+            promptTokens = usage.path("promptTokenCount").asInt(0);
+            completionTokens = usage.path("candidatesTokenCount").asInt(0);
+        } catch (Exception ignored) {
         }
+
+        if (promptTokens == 0 && completionTokens == 0) {
+            promptTokens = Math.max(100, requestBody.toString().length() / 4);
+            completionTokens = Math.max(200, responseJson != null ? responseJson.length() / 4 : 500);
+        }
+
+        LOGGER.info("Mapa gerado com sucesso pelo Gemini ({} ilhas, {} conexões, {} tokens entrada, {} tokens saída).",
+                resultado.ilhas() != null ? resultado.ilhas().size() : 0,
+                resultado.conexoes() != null ? resultado.conexoes().size() : 0,
+                promptTokens, completionTokens);
+        return new RespostaIaCompletaDTO(resultado, promptTokens, completionTokens, modeloAlvo, "Google", responseJson);
+    }
+
+    private String sanitizarErro(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "sem detalhes";
+        }
+        String sanitizado = raw.replaceAll("AIza[0-9A-Za-z\\-_]{35}", "[CHAVE_OCULTA]");
+        return sanitizado.length() > 500 ? sanitizado.substring(0, 500) : sanitizado;
     }
 
     private ObjectNode criarSystemInstruction() {
@@ -305,17 +344,29 @@ public class GeminiAiProvider implements AiProvider {
 
     private MapaIaResponseDTO extrairEResolverJson(String responseJson) throws Exception {
         JsonNode rootNode = objectMapper.readTree(responseJson);
-        JsonNode candidates = rootNode.path("candidates");
 
+        if (rootNode.has("error")) {
+            JsonNode errorNode = rootNode.path("error");
+            String mensagemErro = errorNode.path("message").asText("Erro desconhecido retornado pela API");
+            throw new IllegalStateException("Google Gemini API retornou erro: " + mensagemErro);
+        }
+
+        JsonNode candidates = rootNode.path("candidates");
         if (candidates.isMissingNode() || !candidates.isArray() || candidates.isEmpty()) {
+            JsonNode promptFeedback = rootNode.path("promptFeedback");
+            String blockReason = promptFeedback.path("blockReason").asText("");
+            if (!blockReason.isBlank()) {
+                throw new IllegalStateException("A solicitação foi bloqueada pelo filtro de segurança da IA: " + blockReason);
+            }
             throw new IllegalStateException("A Google Gemini API não retornou candidatos de conteúdo válidos.");
         }
 
         JsonNode firstCandidate = candidates.get(0);
+        String finishReason = firstCandidate.path("finishReason").asText("");
         JsonNode parts = firstCandidate.path("content").path("parts");
 
         if (parts.isMissingNode() || !parts.isArray() || parts.isEmpty()) {
-            throw new IllegalStateException("O conteúdo gerado pela IA está vazio.");
+            throw new IllegalStateException("O conteúdo gerado pela IA está vazio (finishReason: " + finishReason + ").");
         }
 
         String rawText = parts.get(0).path("text").asText("");

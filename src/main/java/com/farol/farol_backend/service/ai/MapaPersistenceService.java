@@ -7,6 +7,7 @@ import com.farol.farol_backend.repository.*;
 import com.farol.farol_backend.service.MapaArvoreService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ public class MapaPersistenceService {
     private final TarefaRepository tarefaRepository;
     private final PlanoLimiteService planoLimiteService;
     private final MapaArvoreService mapaArvoreService;
+    private final CotaIaService cotaIaService;
 
     public MapaPersistenceService(
             UsuarioRepository usuarioRepository,
@@ -42,6 +44,22 @@ public class MapaPersistenceService {
             PlanoLimiteService planoLimiteService,
             MapaArvoreService mapaArvoreService
     ) {
+        this(usuarioRepository, objetivoRepository, etapaRepository, conexaoEtapasRepository,
+                topicoRepository, tarefaRepository, planoLimiteService, mapaArvoreService, null);
+    }
+
+    @Autowired
+    public MapaPersistenceService(
+            UsuarioRepository usuarioRepository,
+            ObjetivoRepository objetivoRepository,
+            EtapaRepository etapaRepository,
+            ConexaoEtapasRepository conexaoEtapasRepository,
+            TopicoRepository topicoRepository,
+            TarefaRepository tarefaRepository,
+            PlanoLimiteService planoLimiteService,
+            MapaArvoreService mapaArvoreService,
+            CotaIaService cotaIaService
+    ) {
         this.usuarioRepository = usuarioRepository;
         this.objetivoRepository = objetivoRepository;
         this.etapaRepository = etapaRepository;
@@ -50,10 +68,23 @@ public class MapaPersistenceService {
         this.tarefaRepository = tarefaRepository;
         this.planoLimiteService = planoLimiteService;
         this.mapaArvoreService = mapaArvoreService;
+        this.cotaIaService = cotaIaService;
     }
 
     @Transactional
     public MapaArvoreDTO persistirMapaGerado(MapaIaResponseDTO sanitizado, String email) {
+        return persistirMapaGerado(sanitizado, email, null, 0, 0, null);
+    }
+
+    @Transactional
+    public MapaArvoreDTO persistirMapaGerado(
+            MapaIaResponseDTO sanitizado,
+            String email,
+            Long solicitacaoId,
+            int tokensEntrada,
+            int tokensSaida,
+            String respostaJson
+    ) {
         // Bloqueio pessimista por linha do usuário para evitar concorrência no limite de mapas
         Usuario usuario = usuarioRepository.findByEmailForUpdate(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário não encontrado."));
@@ -62,21 +93,8 @@ public class MapaPersistenceService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Confirme seu e-mail antes de gerar mapas de estudo com inteligência artificial.");
         }
 
-        // Validação estrita do limite de mapas ativos sob lock
-        long mapasAtivos = objetivoRepository.countByUsuarioAndStatusNotIn(
-                usuario,
-                List.of(StatusObjetivo.CONCLUIDO, StatusObjetivo.CANCELADO)
-        );
-        int limite = planoLimiteService.obterLimiteMapasAtivos(usuario);
-        if (mapasAtivos >= limite) {
-            String plano = planoLimiteService.isPremium(usuario) ? "Premium" : "Freemium";
-            LOGGER.warn("Usuário {} atingiu o limite de mapas ativos ({}/{} no plano {})", email, mapasAtivos, limite, plano);
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    String.format("Limite de mapas ativos atingido para o plano %s (%d/%d mapas ativos). Conclua ou cancele um mapa existente para criar novos.",
-                            plano, mapasAtivos, limite)
-            );
-        }
+        // Validação compartilhada de limites sob bloqueio pessimista
+        planoLimiteService.validarLimiteParaCriacao(usuario);
 
         // 1. Persistir Objetivo
         Objetivo objetivo = new Objetivo();
@@ -158,6 +176,11 @@ public class MapaPersistenceService {
                     conexaoEtapasRepository.save(conexao);
                 }
             }
+        }
+
+        // 4. Concluir a solicitação de IA consolidando os tokens reais consumidos
+        if (cotaIaService != null && solicitacaoId != null) {
+            cotaIaService.concluirSolicitacao(solicitacaoId, tokensEntrada, tokensSaida, respostaJson);
         }
 
         LOGGER.info("Mapa de estudos ID {} gerado e persistido com sucesso para o usuário {}", objetivo.getId(), email);

@@ -25,8 +25,10 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
                    "JOIN planos p ON p.id = a.plano_id " +
                    "WHERE a.usuario_id = :usuarioId " +
                    "AND a.status = 'ATIVA' " +
-                   "AND UPPER(p.nome) LIKE '%PREMIUM%' " +
-                   "AND (a.fim_em IS NULL OR a.fim_em > CURRENT_TIMESTAMP)",
+                   "AND a.inicio_em <= CURRENT_TIMESTAMP " +
+                   "AND (a.fim_em IS NULL OR a.fim_em > CURRENT_TIMESTAMP) " +
+                   "AND p.ativo = 1 " +
+                   "AND UPPER(TRIM(p.nome)) IN ('PREMIUM', 'PREMIUM MENSAL', 'PREMIUM ANUAL')",
            nativeQuery = true)
     long countAssinaturasPremiumAtivas(@Param("usuarioId") Long usuarioId);
 }

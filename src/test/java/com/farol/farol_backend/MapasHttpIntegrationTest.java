@@ -52,7 +52,7 @@ class MapasHttpIntegrationTest {
     }
 
     private void saveUser(String email) {
-        Usuario u=new Usuario(); u.setNome("Teste");u.setEmail(email);u.setSenhaHash("hash");u.setDataNascimento(LocalDate.of(2000,1,1));u.setStatus(StatusUsuario.ATIVO);u.setCriadoEm(LocalDateTime.now());u.setAtualizadoEm(LocalDateTime.now());usuarios.saveAndFlush(u);
+        Usuario u=new Usuario(); u.setNome("Teste");u.setEmail(email);u.setSenhaHash("hash");u.setDataNascimento(LocalDate.of(2000,1,1));u.setStatus(StatusUsuario.ATIVO);u.setEmailVerificado(true);u.setCriadoEm(LocalDateTime.now());u.setAtualizadoEm(LocalDateTime.now());usuarios.saveAndFlush(u);
     }
     private String bearer(String email){return "Bearer "+jwt.gerarToken(email);}
     private String body(Object value)throws Exception{return json.writeValueAsString(value);}
