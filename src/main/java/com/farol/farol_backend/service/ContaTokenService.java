@@ -1,5 +1,6 @@
 package com.farol.farol_backend.service;
 
+import com.farol.farol_backend.event.UsuarioEmailVerificadoEvent;
 import com.farol.farol_backend.model.SecurityToken;
 import com.farol.farol_backend.model.SecurityTokenTipo;
 import com.farol.farol_backend.model.Usuario;
@@ -8,7 +9,9 @@ import com.farol.farol_backend.repository.UsuarioRepository;
 import com.farol.farol_backend.service.email.EmailService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -46,6 +49,7 @@ public class ContaTokenService {
     private final PasswordEncoder passwordEncoder;
     private final String frontendUrl;
     private final String hmacSecret;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ContaTokenService(UsuarioRepository usuarioRepository,
                              SecurityTokenRepository tokenRepository,
@@ -53,6 +57,17 @@ public class ContaTokenService {
                              PasswordEncoder passwordEncoder,
                              @Value("${farol.frontend-url}") String frontendUrl,
                              @Value("${farol.security.hmac-secret:}") String hmacSecret) {
+        this(usuarioRepository, tokenRepository, emailService, passwordEncoder, frontendUrl, hmacSecret, null);
+    }
+
+    @Autowired
+    public ContaTokenService(UsuarioRepository usuarioRepository,
+                             SecurityTokenRepository tokenRepository,
+                             EmailService emailService,
+                             PasswordEncoder passwordEncoder,
+                             @Value("${farol.frontend-url}") String frontendUrl,
+                             @Value("${farol.security.hmac-secret:}") String hmacSecret,
+                             ApplicationEventPublisher eventPublisher) {
         if (hmacSecret == null || hmacSecret.trim().isEmpty()) {
             throw new IllegalStateException(
                     "A variável de ambiente HMAC_SECRET é obrigatória e não foi configurada. Configure HMAC_SECRET antes de iniciar a aplicação.");
@@ -67,6 +82,7 @@ public class ContaTokenService {
         this.passwordEncoder = passwordEncoder;
         this.frontendUrl = frontendUrl.replaceAll("/$", "");
         this.hmacSecret = hmacSecret.trim();
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -189,6 +205,9 @@ public class ContaTokenService {
         usuario.setEmailVerificado(true);
         usuarioRepository.save(usuario);
         LOGGER.info("E-mail verificado com sucesso para a conta ID: {}", usuario.getId());
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new UsuarioEmailVerificadoEvent(usuario.getId()));
+        }
     }
 
     // Métodos para compatibilidade com fluxo inicial
@@ -212,6 +231,9 @@ public class ContaTokenService {
         usuario.setEmailVerificado(true);
         usuarioRepository.save(usuario);
         tokenRepository.save(registro);
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new UsuarioEmailVerificadoEvent(usuario.getId()));
+        }
     }
 
     @Transactional
