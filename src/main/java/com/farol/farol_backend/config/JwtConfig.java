@@ -22,12 +22,32 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
 @Configuration
 public class JwtConfig {
-    @Value("${farol.jwt.secret}")
+    @Value("${farol.jwt.secret:}")
     private String secret;
 
     @Bean
     public SecretKey jwtSecretKey() {
-        return new SecretKeySpec(Base64.getDecoder().decode(secret), "HmacSHA256");
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "A variável de ambiente JWT_SECRET é obrigatória e não foi configurada. "
+                    + "Gere uma chave Base64 com pelo menos 32 bytes e defina JWT_SECRET antes de iniciar a aplicação.");
+        }
+
+        byte[] keyBytes;
+        try {
+            keyBytes = Base64.getDecoder().decode(secret.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(
+                    "JWT_SECRET deve estar codificada em Base64 (por exemplo, gerada com 'openssl rand -base64 48').",
+                    ex);
+        }
+
+        if (keyBytes.length < 32) {
+            throw new IllegalStateException(
+                    "JWT_SECRET deve decodificar para pelo menos 32 bytes (256 bits) para assinar tokens HS256 com segurança.");
+        }
+
+        return new SecretKeySpec(keyBytes, "HmacSHA256");
     }
 
     @Bean
