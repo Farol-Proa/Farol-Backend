@@ -97,7 +97,17 @@ public class Tarefa {
         this.status = Boolean.TRUE.equals(concluida)
                 ? "CONCLUIDA"
                 : "NAO_INICIADA";
-        this.concluidaEm = Boolean.TRUE.equals(concluida) ? LocalDateTime.now() : null;
+        this.concluidaEm = Boolean.TRUE.equals(concluida)
+                ? LocalDateTime.now(java.time.ZoneId.of("America/Sao_Paulo"))
+                : null;
+    }
+
+    public LocalDateTime getConcluidaEm() {
+        return concluidaEm;
+    }
+
+    public void setConcluidaEm(LocalDateTime concluidaEm) {
+        this.concluidaEm = concluidaEm;
     }
 
     public Boolean getObrigatoria() { return obrigatoria; }

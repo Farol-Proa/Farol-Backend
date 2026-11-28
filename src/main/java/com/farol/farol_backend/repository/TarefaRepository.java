@@ -12,4 +12,7 @@ public interface TarefaRepository extends JpaRepository<Tarefa, Long> {
     List<Tarefa> findByEtapa_IdInOrderByEtapa_IdAscOrdemAsc(List<Long> etapaIds);
     long countByEtapa_IdAndConcluidaTrue(Long etapaId);
     long countByEtapa_Id(Long etapaId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT t FROM Tarefa t WHERE t.etapa.objetivo.usuario.email = :email AND t.status = 'CONCLUIDA' AND t.concluidaEm IS NOT NULL ORDER BY t.concluidaEm ASC")
+    List<Tarefa> findTarefasConcluidasPorUsuarioEmail(@org.springframework.data.repository.query.Param("email") String email);
 }
