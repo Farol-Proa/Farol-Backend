@@ -56,10 +56,11 @@ try {
             $env:SPRING_DATASOURCE_URL = "jdbc:mysql://127.0.0.1:$dbPort/farol_test?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=America/Sao_Paulo"
             $env:SPRING_DATASOURCE_USERNAME = $env:DB_USERNAME
             $env:SPRING_DATASOURCE_PASSWORD = $env:DB_PASSWORD
-            & .\mvnw.cmd '-DexcludedGroups=gemini-real-api' test
+            & .\mvnw.cmd clean '-DexcludedGroups=gemini-real-api' test
         }
         else {
-            & .\mvnw.cmd spring-boot:run
+            # Limpa recursos renomeados que ficaram em target/classes.
+            & .\mvnw.cmd clean spring-boot:run
         }
         $exitCode = $LASTEXITCODE
     }
