@@ -128,4 +128,87 @@ public class MentoriaController {
         String emailSolicitante = auth != null ? auth.getName() : null;
         return ResponseEntity.ok(mentoriaService.atualizarStatusMentor(id, dto, emailSolicitante));
     }
+
+    // -------------------------------------------------------------
+    // CHAT / MENSAGENS
+    // -------------------------------------------------------------
+    @GetMapping("/vinculos/{vinculoId}/mensagens")
+    public ResponseEntity<List<MensagemMentoriaDTO>> listarMensagens(
+            @PathVariable Long vinculoId,
+            Authentication auth) {
+        return ResponseEntity.ok(mentoriaService.listarMensagens(vinculoId, auth.getName()));
+    }
+
+    @PostMapping("/vinculos/{vinculoId}/mensagens")
+    public ResponseEntity<MensagemMentoriaDTO> enviarMensagem(
+            @PathVariable Long vinculoId,
+            @Valid @RequestBody EnviarMensagemMentoriaDTO dto,
+            Authentication auth) {
+        MensagemMentoriaDTO resposta = mentoriaService.enviarMensagem(vinculoId, dto, auth.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(resposta);
+    }
+
+    // -------------------------------------------------------------
+    // REUNIÕES
+    // -------------------------------------------------------------
+    @GetMapping("/vinculos/{vinculoId}/reunioes")
+    public ResponseEntity<List<ReuniaoMentoriaDTO>> listarReunioes(
+            @PathVariable Long vinculoId,
+            Authentication auth) {
+        return ResponseEntity.ok(mentoriaService.listarReunioes(vinculoId, auth.getName()));
+    }
+
+    @PostMapping("/vinculos/{vinculoId}/reunioes")
+    public ResponseEntity<ReuniaoMentoriaDTO> criarReuniao(
+            @PathVariable Long vinculoId,
+            @Valid @RequestBody CriarReuniaoMentoriaDTO dto,
+            Authentication auth) {
+        ReuniaoMentoriaDTO resposta = mentoriaService.criarReuniao(vinculoId, dto, auth.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(resposta);
+    }
+
+    @PatchMapping("/reunioes/{reuniaoId}/status")
+    public ResponseEntity<ReuniaoMentoriaDTO> atualizarStatusReuniao(
+            @PathVariable Long reuniaoId,
+            @Valid @RequestBody AtualizarStatusReuniaoDTO dto,
+            Authentication auth) {
+        return ResponseEntity.ok(mentoriaService.atualizarStatusReuniao(reuniaoId, dto, auth.getName()));
+    }
+
+    // -------------------------------------------------------------
+    // ORIENTAÇÕES
+    // -------------------------------------------------------------
+    @GetMapping("/vinculos/{vinculoId}/orientacoes")
+    public ResponseEntity<List<OrientacaoMentoriaDTO>> listarOrientacoes(
+            @PathVariable Long vinculoId,
+            Authentication auth) {
+        return ResponseEntity.ok(mentoriaService.listarOrientacoes(vinculoId, auth.getName()));
+    }
+
+    @PostMapping("/vinculos/{vinculoId}/orientacoes")
+    public ResponseEntity<OrientacaoMentoriaDTO> criarOrientacao(
+            @PathVariable Long vinculoId,
+            @Valid @RequestBody CriarOrientacaoMentoriaDTO dto,
+            Authentication auth) {
+        OrientacaoMentoriaDTO resposta = mentoriaService.criarOrientacao(vinculoId, dto, auth.getName());
+        return ResponseEntity.status(HttpStatus.CREATED).body(resposta);
+    }
+
+    @PatchMapping("/orientacoes/{orientacaoId}/status")
+    public ResponseEntity<OrientacaoMentoriaDTO> atualizarStatusOrientacao(
+            @PathVariable Long orientacaoId,
+            @Valid @RequestBody AtualizarStatusOrientacaoDTO dto,
+            Authentication auth) {
+        return ResponseEntity.ok(mentoriaService.atualizarStatusOrientacao(orientacaoId, dto, auth.getName()));
+    }
+
+    // -------------------------------------------------------------
+    // ACOMPANHAMENTO DO MENTORADO
+    // -------------------------------------------------------------
+    @GetMapping("/mentor/mentorados/{mentoradoId}/objetivos")
+    public ResponseEntity<List<MapaArvoreDTO>> listarObjetivosMentorado(
+            @PathVariable Long mentoradoId,
+            Authentication auth) {
+        return ResponseEntity.ok(mentoriaService.listarObjetivosMentorado(mentoradoId, auth.getName()));
+    }
 }

@@ -3,7 +3,11 @@ package com.farol.farol_backend.service;
 import com.farol.farol_backend.dto.*;
 import com.farol.farol_backend.event.UsuarioEmailVerificadoEvent;
 import com.farol.farol_backend.model.*;
+import com.farol.farol_backend.repository.MensagemMentoriaRepository;
+import com.farol.farol_backend.repository.ObjetivoRepository;
+import com.farol.farol_backend.repository.OrientacaoMentoriaRepository;
 import com.farol.farol_backend.repository.PerfilMentorRepository;
+import com.farol.farol_backend.repository.ReuniaoMentoriaRepository;
 import com.farol.farol_backend.repository.SolicitacaoMentoriaRepository;
 import com.farol.farol_backend.repository.TokenAprovacaoMentorRepository;
 import com.farol.farol_backend.repository.UsuarioRepository;
@@ -44,6 +48,11 @@ public class MentoriaService {
     private final ContaTokenService contaTokenService;
     private final TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository;
     private final EmailService emailService;
+    private final MensagemMentoriaRepository mensagemMentoriaRepository;
+    private final ReuniaoMentoriaRepository reuniaoMentoriaRepository;
+    private final OrientacaoMentoriaRepository orientacaoMentoriaRepository;
+    private final ObjetivoRepository objetivoRepository;
+    private final MapaArvoreService mapaArvoreService;
     private final String adminEmail;
     private final String frontendUrl;
     private final int tokenValidadeDias;
@@ -56,7 +65,26 @@ public class MentoriaService {
                            ContaTokenService contaTokenService) {
         this(perfilMentorRepository, solicitacaoMentoriaRepository, vinculoMentoriaRepository,
                 usuarioRepository, passwordEncoder, contaTokenService, null, null,
+                null, null, null, null, null,
                 "farolautenticacao@gmail.com", "http://localhost:5173", 7);
+    }
+
+    public MentoriaService(PerfilMentorRepository perfilMentorRepository,
+                           SolicitacaoMentoriaRepository solicitacaoMentoriaRepository,
+                           VinculoMentoriaRepository vinculoMentoriaRepository,
+                           UsuarioRepository usuarioRepository,
+                           PasswordEncoder passwordEncoder,
+                           ContaTokenService contaTokenService,
+                           TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository,
+                           EmailService emailService,
+                           String adminEmail,
+                           String frontendUrl,
+                           int tokenValidadeDias) {
+        this(perfilMentorRepository, solicitacaoMentoriaRepository, vinculoMentoriaRepository,
+                usuarioRepository, passwordEncoder, contaTokenService,
+                tokenAprovacaoMentorRepository, emailService,
+                null, null, null, null, null,
+                adminEmail, frontendUrl, tokenValidadeDias);
     }
 
     @Autowired
@@ -68,6 +96,11 @@ public class MentoriaService {
                            ContaTokenService contaTokenService,
                            TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository,
                            EmailService emailService,
+                           MensagemMentoriaRepository mensagemMentoriaRepository,
+                           ReuniaoMentoriaRepository reuniaoMentoriaRepository,
+                           OrientacaoMentoriaRepository orientacaoMentoriaRepository,
+                           ObjetivoRepository objetivoRepository,
+                           MapaArvoreService mapaArvoreService,
                            @Value("${farol.admin.email:farolautenticacao@gmail.com}") String adminEmail,
                            @Value("${farol.frontend-url:http://localhost:5173}") String frontendUrl,
                            @Value("${farol.admin.token-validade-dias:7}") int tokenValidadeDias) {
@@ -79,6 +112,11 @@ public class MentoriaService {
         this.contaTokenService = contaTokenService;
         this.tokenAprovacaoMentorRepository = tokenAprovacaoMentorRepository;
         this.emailService = emailService;
+        this.mensagemMentoriaRepository = mensagemMentoriaRepository;
+        this.reuniaoMentoriaRepository = reuniaoMentoriaRepository;
+        this.orientacaoMentoriaRepository = orientacaoMentoriaRepository;
+        this.objetivoRepository = objetivoRepository;
+        this.mapaArvoreService = mapaArvoreService;
         this.adminEmail = adminEmail != null ? adminEmail.trim().toLowerCase() : "farolautenticacao@gmail.com";
         this.frontendUrl = frontendUrl != null ? frontendUrl.replaceAll("/$", "") : "http://localhost:5173";
         this.tokenValidadeDias = tokenValidadeDias > 0 ? tokenValidadeDias : 7;
@@ -557,6 +595,201 @@ public class MentoriaService {
         }
 
         return new PerfilMentorRespostaDTO(salvo);
+    }
+
+    public VinculoMentoria validarAcessoVinculo(Long vinculoId, String emailSolicitante) {
+        if (emailSolicitante == null || emailSolicitante.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado.");
+        }
+        VinculoMentoria vinculo = vinculoMentoriaRepository.findById(vinculoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Vínculo de mentoria não encontrado."));
+
+        boolean ehMentorado = vinculo.getMentorado() != null && vinculo.getMentorado().getEmail().equalsIgnoreCase(emailSolicitante.trim());
+        boolean ehMentor = vinculo.getMentor() != null && vinculo.getMentor().getUsuario() != null
+                && vinculo.getMentor().getUsuario().getEmail().equalsIgnoreCase(emailSolicitante.trim());
+
+        if (!ehMentorado && !ehMentor) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Você não tem acesso a este vínculo de mentoria.");
+        }
+        return vinculo;
+    }
+
+    @Transactional
+    public List<MensagemMentoriaDTO> listarMensagens(Long vinculoId, String emailSolicitante) {
+        VinculoMentoria vinculo = validarAcessoVinculo(vinculoId, emailSolicitante);
+        Usuario usuarioAtual = usuarioRepository.findByEmail(emailSolicitante.trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário não encontrado."));
+
+        if (mensagemMentoriaRepository != null) {
+            mensagemMentoriaRepository.marcarMensagensRecebidasComoLidas(vinculo.getId(), usuarioAtual.getId());
+            return mensagemMentoriaRepository.findByVinculoIdOrderByCriadoEmAsc(vinculo.getId()).stream()
+                    .map(MensagemMentoriaDTO::new)
+                    .toList();
+        }
+        return List.of();
+    }
+
+    @Transactional
+    public MensagemMentoriaDTO enviarMensagem(Long vinculoId, EnviarMensagemMentoriaDTO dto, String emailSolicitante) {
+        VinculoMentoria vinculo = validarAcessoVinculo(vinculoId, emailSolicitante);
+        if (mensagemMentoriaRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Módulo de mensagens indisponível.");
+        }
+
+        Usuario remetente = usuarioRepository.findByEmail(emailSolicitante.trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário remetente não encontrado."));
+
+        Usuario destinatario;
+        if (vinculo.getMentorado().getId().equals(remetente.getId())) {
+            destinatario = vinculo.getMentor().getUsuario();
+        } else {
+            destinatario = vinculo.getMentorado();
+        }
+
+        if (destinatario == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Destinatário não encontrado no vínculo.");
+        }
+
+        MensagemMentoria msg = new MensagemMentoria(vinculo, remetente, destinatario, dto.getConteudo().trim());
+        MensagemMentoria salva = mensagemMentoriaRepository.save(msg);
+        return new MensagemMentoriaDTO(salva);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ReuniaoMentoriaDTO> listarReunioes(Long vinculoId, String emailSolicitante) {
+        VinculoMentoria vinculo = validarAcessoVinculo(vinculoId, emailSolicitante);
+        if (reuniaoMentoriaRepository == null) {
+            return List.of();
+        }
+        return reuniaoMentoriaRepository.findByVinculoIdOrderByDataHoraAsc(vinculo.getId()).stream()
+                .map(ReuniaoMentoriaDTO::new)
+                .toList();
+    }
+
+    @Transactional
+    public ReuniaoMentoriaDTO criarReuniao(Long vinculoId, CriarReuniaoMentoriaDTO dto, String emailSolicitante) {
+        VinculoMentoria vinculo = validarAcessoVinculo(vinculoId, emailSolicitante);
+        if (reuniaoMentoriaRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Módulo de reuniões indisponível.");
+        }
+
+        boolean ehMentor = vinculo.getMentor() != null && vinculo.getMentor().getUsuario() != null
+                && vinculo.getMentor().getUsuario().getEmail().equalsIgnoreCase(emailSolicitante.trim());
+
+        if (!ehMentor) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Apenas o mentor responsável pode agendar reuniões para este vínculo.");
+        }
+
+        ReuniaoMentoria r = new ReuniaoMentoria();
+        r.setVinculo(vinculo);
+        r.setTitulo(dto.getTitulo().trim());
+        r.setPauta(dto.getPauta() != null ? dto.getPauta().trim() : null);
+        r.setDataHora(dto.getDataHora());
+        r.setDuracaoMinutos(dto.getDuracaoMinutos() != null && dto.getDuracaoMinutos() > 0 ? dto.getDuracaoMinutos() : 60);
+
+        String link = dto.getLinkReuniao() != null && !dto.getLinkReuniao().isBlank()
+                ? dto.getLinkReuniao().trim()
+                : vinculo.getLinkReuniao();
+        r.setLinkReuniao(link);
+        r.setStatus(StatusReuniaoMentoria.AGENDADA);
+
+        ReuniaoMentoria salva = reuniaoMentoriaRepository.save(r);
+        return new ReuniaoMentoriaDTO(salva);
+    }
+
+    @Transactional
+    public ReuniaoMentoriaDTO atualizarStatusReuniao(Long reuniaoId, AtualizarStatusReuniaoDTO dto, String emailSolicitante) {
+        if (reuniaoMentoriaRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Módulo de reuniões indisponível.");
+        }
+        ReuniaoMentoria r = reuniaoMentoriaRepository.findById(reuniaoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reunião de mentoria não encontrada."));
+
+        validarAcessoVinculo(r.getVinculo().getId(), emailSolicitante);
+        r.setStatus(dto.getStatus());
+        return new ReuniaoMentoriaDTO(reuniaoMentoriaRepository.save(r));
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrientacaoMentoriaDTO> listarOrientacoes(Long vinculoId, String emailSolicitante) {
+        VinculoMentoria vinculo = validarAcessoVinculo(vinculoId, emailSolicitante);
+        if (orientacaoMentoriaRepository == null) {
+            return List.of();
+        }
+        return orientacaoMentoriaRepository.findByVinculoIdOrderByCriadoEmDesc(vinculo.getId()).stream()
+                .map(OrientacaoMentoriaDTO::new)
+                .toList();
+    }
+
+    @Transactional
+    public OrientacaoMentoriaDTO criarOrientacao(Long vinculoId, CriarOrientacaoMentoriaDTO dto, String emailSolicitante) {
+        VinculoMentoria vinculo = validarAcessoVinculo(vinculoId, emailSolicitante);
+        if (orientacaoMentoriaRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Módulo de orientações indisponível.");
+        }
+
+        boolean ehMentor = vinculo.getMentor() != null && vinculo.getMentor().getUsuario() != null
+                && vinculo.getMentor().getUsuario().getEmail().equalsIgnoreCase(emailSolicitante.trim());
+
+        if (!ehMentor) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Apenas o mentor responsável pode registrar orientações para este vínculo.");
+        }
+
+        OrientacaoMentoria o = new OrientacaoMentoria();
+        o.setVinculo(vinculo);
+        o.setTitulo(dto.getTitulo().trim());
+        o.setConteudo(dto.getConteudo().trim());
+        o.setRecomendacoes(dto.getRecomendacoes() != null ? dto.getRecomendacoes().trim() : null);
+        o.setPrazo(dto.getPrazo());
+        o.setStatus(StatusOrientacaoMentoria.PENDENTE);
+
+        if (dto.getObjetivoId() != null && objetivoRepository != null) {
+            Objetivo obj = objetivoRepository.findById(dto.getObjetivoId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Objetivo não encontrado."));
+            if (obj.getUsuario() != null && !obj.getUsuario().getId().equals(vinculo.getMentorado().getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O objetivo vinculado deve pertencer ao mentorado.");
+            }
+            o.setObjetivo(obj);
+        }
+
+        OrientacaoMentoria salva = orientacaoMentoriaRepository.save(o);
+        return new OrientacaoMentoriaDTO(salva);
+    }
+
+    @Transactional
+    public OrientacaoMentoriaDTO atualizarStatusOrientacao(Long orientacaoId, AtualizarStatusOrientacaoDTO dto, String emailSolicitante) {
+        if (orientacaoMentoriaRepository == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Módulo de orientações indisponível.");
+        }
+        OrientacaoMentoria o = orientacaoMentoriaRepository.findById(orientacaoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Orientação não encontrada."));
+
+        validarAcessoVinculo(o.getVinculo().getId(), emailSolicitante);
+        o.setStatus(dto.getStatus());
+        return new OrientacaoMentoriaDTO(orientacaoMentoriaRepository.save(o));
+    }
+
+    @Transactional(readOnly = true)
+    public List<MapaArvoreDTO> listarObjetivosMentorado(Long mentoradoId, String emailMentor) {
+        if (mapaArvoreService == null) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Serviço de mapa indisponível.");
+        }
+        if (emailMentor == null || emailMentor.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuário não autenticado.");
+        }
+
+        Usuario mentorado = usuarioRepository.findById(mentoradoId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Mentorado não encontrado."));
+
+        boolean vinculoAtivoExiste = vinculoMentoriaRepository.findByMentorUsuarioEmailAndStatusOrderByIniciadoEmDesc(emailMentor.trim(), StatusVinculoMentoria.ATIVO)
+                .stream()
+                .anyMatch(v -> v.getMentorado() != null && v.getMentorado().getId().equals(mentoradoId));
+
+        if (!vinculoAtivoExiste) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Acesso negado: você não possui vínculo ativo com este mentorado.");
+        }
+
+        return mapaArvoreService.listar(mentorado.getEmail());
     }
 
     private static String gerarTokenSeguro() {
