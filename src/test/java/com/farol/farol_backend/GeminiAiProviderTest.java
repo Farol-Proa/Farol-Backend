@@ -5,6 +5,7 @@ import com.farol.farol_backend.dto.ai.MapaIaResponseDTO;
 import com.farol.farol_backend.dto.ai.RespostaIaCompletaDTO;
 import com.farol.farol_backend.service.ai.AiRateLimitException;
 import com.farol.farol_backend.service.ai.GeminiAiProvider;
+import com.farol.farol_backend.service.ai.MapaIaPrompt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -41,8 +42,29 @@ class GeminiAiProviderTest {
                 "gemini-3.8-flash",
                 30,
                 objectMapper,
+                new MapaIaPrompt(),
                 restClient
         );
+    }
+
+    @Test
+    void incluiSchemaDoQuizSomenteQuandoSolicitado() {
+        GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Aprender Java", null, null, null, null, null);
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+        String quizPath = "$.generationConfig.responseSchema.properties.ilhas.items.properties.quiz";
+        String resposta = """
+                {"candidates":[{"content":{"parts":[{"text":"{\\"titulo\\":\\"Java\\",\\"ilhas\\":[]}"}]}}]}
+                """;
+
+        mockServer.expect(requestTo(url)).andExpect(jsonPath(quizPath).doesNotExist())
+                .andRespond(withSuccess(resposta, MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo(url)).andExpect(jsonPath(quizPath + ".properties.perguntas").exists())
+                .andRespond(withSuccess(resposta, MediaType.APPLICATION_JSON));
+
+        assertEquals("Java", provider.gerarMapa(request).titulo());
+        request.setGerarQuizzes(true);
+        assertEquals("Java", provider.gerarMapa(request).titulo());
+        mockServer.verify();
     }
 
     @Test
@@ -173,7 +195,7 @@ class GeminiAiProviderTest {
 
         assertEquals(HttpStatus.BAD_GATEWAY, ex.getStatusCode());
         assertTrue(ex.getReason().contains("não foi encontrado no provedor Google"));
-        assertTrue(ex.getReason().contains("gemini-3.8-flash"));
+        assertFalse(ex.getReason().contains("models/gemini-3.8-flash"));
         mockServer.verify();
     }
 

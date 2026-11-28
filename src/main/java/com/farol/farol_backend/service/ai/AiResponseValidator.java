@@ -19,6 +19,10 @@ public class AiResponseValidator {
     }
 
     public MapaIaResponseDTO validarESanitizar(MapaIaResponseDTO bruto, String tituloFallback) {
+        return validarESanitizar(bruto, tituloFallback, false);
+    }
+
+    public MapaIaResponseDTO validarESanitizar(MapaIaResponseDTO bruto, String tituloFallback, boolean gerarQuizzes) {
         if (bruto == null) {
             throw new IllegalArgumentException("A resposta da IA não pode ser nula.");
         }
@@ -84,9 +88,10 @@ public class AiResponseValidator {
             JsonNode conteudo = sanitizarConteudo(ilha.conteudo(), tituloIlha, descIlha);
             List<MapaIaResponseDTO.TopicoIaDTO> topicos = sanitizarTopicos(ilha.topicos());
             List<MapaIaResponseDTO.TarefaIaDTO> tarefas = sanitizarTarefas(ilha.tarefas());
+            MapaIaResponseDTO.QuizIaDTO quiz = gerarQuizzes ? sanitizarQuiz(ilha.quiz()) : null;
 
             ilhasSanitizadas.add(new MapaIaResponseDTO.IlhaIaDTO(
-                    tempId, tituloIlha, descIlha, ordem, posX, posY, conteudo, topicos, tarefas
+                    tempId, tituloIlha, descIlha, ordem, posX, posY, conteudo, topicos, tarefas, quiz
             ));
         }
 
@@ -103,6 +108,36 @@ public class AiResponseValidator {
                 ilhasSanitizadas,
                 conexoesSanitizadas
         );
+    }
+
+    private MapaIaResponseDTO.QuizIaDTO sanitizarQuiz(MapaIaResponseDTO.QuizIaDTO quiz) {
+        if (quiz == null || quiz.titulo() == null || quiz.titulo().isBlank()
+                || quiz.descricao() == null || quiz.descricao().isBlank()
+                || quiz.perguntas() == null || quiz.perguntas().size() < 2 || quiz.perguntas().size() > 4) {
+            return null;
+        }
+        List<MapaIaResponseDTO.PerguntaIaDTO> perguntas = new ArrayList<>();
+        for (MapaIaResponseDTO.PerguntaIaDTO p : quiz.perguntas()) {
+            if (p == null || p.enunciado() == null || p.enunciado().isBlank()
+                    || p.alternativas() == null || p.alternativas().size() != 4
+                    || p.alternativaCorretaIndice() == null || p.alternativaCorretaIndice() < 0
+                    || p.alternativaCorretaIndice() >= 4 || p.explicacao() == null || p.explicacao().isBlank()) {
+                return null;
+            }
+            List<MapaIaResponseDTO.AlternativaIaDTO> alternativas = new ArrayList<>();
+            for (MapaIaResponseDTO.AlternativaIaDTO a : p.alternativas()) {
+                if (a == null || a.texto() == null || a.texto().isBlank()) return null;
+                alternativas.add(new MapaIaResponseDTO.AlternativaIaDTO(truncar(a.texto(), 300)));
+            }
+            perguntas.add(new MapaIaResponseDTO.PerguntaIaDTO(
+                    truncar(p.enunciado(), 500), alternativas, p.alternativaCorretaIndice(), truncar(p.explicacao(), 500)));
+        }
+        return new MapaIaResponseDTO.QuizIaDTO(truncar(quiz.titulo(), 180), truncar(quiz.descricao(), 500), perguntas);
+    }
+
+    private String truncar(String texto, int limite) {
+        String limpo = texto.trim();
+        return limpo.length() > limite ? limpo.substring(0, limite).trim() : limpo;
     }
 
     private JsonNode sanitizarConteudo(JsonNode bruto, String tituloIlha, String descIlha) {

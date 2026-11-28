@@ -18,6 +18,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class MapaPersistenceService {
@@ -33,6 +36,8 @@ public class MapaPersistenceService {
     private final PlanoLimiteService planoLimiteService;
     private final MapaArvoreService mapaArvoreService;
     private final CotaIaService cotaIaService;
+    private final QuizRepository quizRepository;
+    private final ObjectMapper objectMapper;
 
     public MapaPersistenceService(
             UsuarioRepository usuarioRepository,
@@ -45,7 +50,24 @@ public class MapaPersistenceService {
             MapaArvoreService mapaArvoreService
     ) {
         this(usuarioRepository, objetivoRepository, etapaRepository, conexaoEtapasRepository,
-                topicoRepository, tarefaRepository, planoLimiteService, mapaArvoreService, null);
+                topicoRepository, tarefaRepository, planoLimiteService, mapaArvoreService, null,
+                null, new ObjectMapper());
+    }
+
+    public MapaPersistenceService(
+            UsuarioRepository usuarioRepository,
+            ObjetivoRepository objetivoRepository,
+            EtapaRepository etapaRepository,
+            ConexaoEtapasRepository conexaoEtapasRepository,
+            TopicoRepository topicoRepository,
+            TarefaRepository tarefaRepository,
+            PlanoLimiteService planoLimiteService,
+            MapaArvoreService mapaArvoreService,
+            CotaIaService cotaIaService
+    ) {
+        this(usuarioRepository, objetivoRepository, etapaRepository, conexaoEtapasRepository,
+                topicoRepository, tarefaRepository, planoLimiteService, mapaArvoreService,
+                cotaIaService, null, new ObjectMapper());
     }
 
     @Autowired
@@ -58,7 +80,9 @@ public class MapaPersistenceService {
             TarefaRepository tarefaRepository,
             PlanoLimiteService planoLimiteService,
             MapaArvoreService mapaArvoreService,
-            CotaIaService cotaIaService
+            CotaIaService cotaIaService,
+            QuizRepository quizRepository,
+            ObjectMapper objectMapper
     ) {
         this.usuarioRepository = usuarioRepository;
         this.objetivoRepository = objetivoRepository;
@@ -69,6 +93,8 @@ public class MapaPersistenceService {
         this.planoLimiteService = planoLimiteService;
         this.mapaArvoreService = mapaArvoreService;
         this.cotaIaService = cotaIaService;
+        this.quizRepository = quizRepository;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
@@ -125,6 +151,13 @@ public class MapaPersistenceService {
             etapa = etapaRepository.save(etapa);
 
             etapaPorTempId.put(ilhaIa.tempId(), etapa);
+
+            if (ilhaIa.quiz() != null) {
+                if (quizRepository == null) {
+                    throw new IllegalStateException("Repositório de quizzes não configurado.");
+                }
+                quizRepository.save(criarQuiz(etapa, ilhaIa.quiz()));
+            }
 
             // Persistir Tópicos
             if (ilhaIa.topicos() != null) {
@@ -185,5 +218,39 @@ public class MapaPersistenceService {
 
         LOGGER.info("Mapa de estudos ID {} gerado e persistido com sucesso para o usuário {}", objetivo.getId(), email);
         return mapaArvoreService.buscar(objetivo.getId(), email);
+    }
+
+    private Quiz criarQuiz(Etapa etapa, MapaIaResponseDTO.QuizIaDTO quizIa) {
+        ArrayNode perguntasPublicas = objectMapper.createArrayNode();
+        ObjectNode gabarito = objectMapper.createObjectNode();
+        for (MapaIaResponseDTO.PerguntaIaDTO perguntaIa : quizIa.perguntas()) {
+            String perguntaId = UUID.randomUUID().toString();
+            ArrayNode alternativasPublicas = objectMapper.createArrayNode();
+            String alternativaCorretaId = null;
+            for (int i = 0; i < perguntaIa.alternativas().size(); i++) {
+                MapaIaResponseDTO.AlternativaIaDTO alternativaIa = perguntaIa.alternativas().get(i);
+                String alternativaId = UUID.randomUUID().toString();
+                ObjectNode alternativa = alternativasPublicas.addObject();
+                alternativa.put("id", alternativaId);
+                alternativa.put("texto", alternativaIa.texto());
+                if (i == perguntaIa.alternativaCorretaIndice()) alternativaCorretaId = alternativaId;
+            }
+            ObjectNode pergunta = perguntasPublicas.addObject();
+            pergunta.put("id", perguntaId);
+            pergunta.put("enunciado", perguntaIa.enunciado());
+            pergunta.set("alternativas", alternativasPublicas);
+
+            ObjectNode chave = gabarito.putObject(perguntaId);
+            chave.put("alternativaCorretaId", alternativaCorretaId);
+            chave.put("explicacao", perguntaIa.explicacao());
+        }
+
+        Quiz quiz = new Quiz();
+        quiz.setEtapa(etapa);
+        quiz.setTitulo(quizIa.titulo());
+        quiz.setDescricao(quizIa.descricao());
+        quiz.setPerguntasJson(perguntasPublicas.toString());
+        quiz.setGabaritoJson(gabarito.toString());
+        return quiz;
     }
 }

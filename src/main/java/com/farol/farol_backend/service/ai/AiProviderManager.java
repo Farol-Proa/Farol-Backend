@@ -5,163 +5,225 @@ import com.farol.farol_backend.dto.ai.MapaIaResponseDTO;
 import com.farol.farol_backend.dto.ai.RespostaIaCompletaDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class AiProviderManager {
-
     private static final Logger LOGGER = LoggerFactory.getLogger(AiProviderManager.class);
-
-    public static final int MAX_WAIT_RETRY_SECONDS = 5;
-    public static final long DEFAULT_RETRY_WAIT_MS = 1500L;
-
-    private final GeminiAiProvider geminiAiProvider;
-    private final MockAiProvider mockAiProvider;
+    private static final String DEFAULT_PROVIDER_ORDER = "gemini,nvidia,zai,openrouter";
+    private static final int DEFAULT_MAX_ATTEMPTS = 6;
+    private static final int DEFAULT_TOTAL_TIMEOUT_SECONDS = 100;
+    public static final int MAX_WAIT_RETRY_SECONDS = 2;
+    static final long BASE_BACKOFF_MS = 100;
+    static final long MAX_BACKOFF_MS = 1_000;
+    private final GeminiAiProvider gemini;
+    private final NvidiaAiProvider nvidia;
+    private final ZaiAiProvider zai;
+    private final OpenRouterAiProvider openRouter;
+    private final MockAiProvider mock;
     private final boolean mockEnabled;
+    private final List<String> providerOrder;
+    private final int maxAttempts;
+    private final Duration totalTimeout;
+    private final AiResponseValidator validator;
 
-    public AiProviderManager(
-            GeminiAiProvider geminiAiProvider,
-            MockAiProvider mockAiProvider,
-            @Value("${farol.ai.mock-enabled:false}") boolean mockEnabled
-    ) {
-        this.geminiAiProvider = geminiAiProvider;
-        this.mockAiProvider = mockAiProvider;
-        this.mockEnabled = mockEnabled;
+    /** Kept for direct unit tests and older callers; Spring uses the fully configured constructor. */
+    public AiProviderManager(GeminiAiProvider gemini, MockAiProvider mock, boolean mockEnabled) {
+        this(gemini, null, null, mock, mockEnabled, "gemini", DEFAULT_MAX_ATTEMPTS, null);
     }
 
-    public MapaIaResponseDTO gerarMapa(GerarMapaIaRequestDTO request) {
-        if (mockEnabled) {
-            LOGGER.info("Geração de IA executando exclusivamente com MOCK (farol.ai.mock-enabled=true)");
-            return mockAiProvider.gerarMapa(request);
-        }
+    public AiProviderManager(GeminiAiProvider gemini, NvidiaAiProvider nvidia,
+                             OpenRouterAiProvider openRouter, MockAiProvider mock,
+                             boolean mockEnabled, String providerOrder, int maxAttempts, AiResponseValidator validator) {
+        this(gemini, nvidia, null, openRouter, mock, mockEnabled, providerOrder, maxAttempts,
+                DEFAULT_TOTAL_TIMEOUT_SECONDS, validator);
+    }
 
-        if (geminiAiProvider.estaDisponivel()) {
-            LOGGER.info("Geração de IA executando com GeminiAiProvider");
-            try {
-                return geminiAiProvider.gerarMapa(request);
-            } catch (AiRateLimitException erro) {
-                Long retryAfter = erro.getRetryAfterSeconds();
-                if (retryAfter != null && retryAfter > MAX_WAIT_RETRY_SECONDS) {
-                    LOGGER.warn("Cota excedida com Retry-After de {}s (acima do limite seguro de espera de {}s). Não reintentando.",
-                            retryAfter, MAX_WAIT_RETRY_SECONDS);
-                    throw erro;
-                }
-
-                long waitMs = (retryAfter != null && retryAfter > 0) ? (retryAfter * 1000L) : DEFAULT_RETRY_WAIT_MS;
-                LOGGER.warn("Cota excedida (HTTP 429). Executando retry único após {}ms...", waitMs);
-                try {
-                    Thread.sleep(waitMs);
-                    return geminiAiProvider.gerarMapa(request);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw erro;
-                } catch (Exception retryErro) {
-                    LOGGER.error("Retry após HTTP 429 também falhou.");
-                    throw retryErro;
-                }
-            } catch (ResponseStatusException erro) {
-                if (deveReintentar(erro)) {
-                    LOGGER.warn("Falha transitória com Gemini (status {}). Executando retry único...", erro.getStatusCode());
-                    try {
-                        Thread.sleep(DEFAULT_RETRY_WAIT_MS);
-                        return geminiAiProvider.gerarMapa(request);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw erro;
-                    } catch (Exception retryErro) {
-                        LOGGER.error("Retry com Gemini também falhou.");
-                        throw retryErro;
-                    }
-                }
-                throw erro;
-            } catch (Exception erro) {
-                LOGGER.error("Falha inesperada no provedor de IA.");
-                throw erro;
-            }
-        }
-
-        LOGGER.error("Chave da Google Gemini API não configurada no servidor e farol.ai.mock-enabled=false.");
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "O serviço de inteligência artificial não está configurado no servidor.");
+    @Autowired
+    public AiProviderManager(GeminiAiProvider gemini, NvidiaAiProvider nvidia, ZaiAiProvider zai,
+                             OpenRouterAiProvider openRouter, MockAiProvider mock,
+                             @Value("${farol.ai.mock-enabled:false}") boolean mockEnabled,
+                             @Value("${farol.ai.provider-order:" + DEFAULT_PROVIDER_ORDER + "}") String providerOrder,
+                             @Value("${farol.ai.max-attempts:" + DEFAULT_MAX_ATTEMPTS + "}") int maxAttempts,
+                             @Value("${farol.ai.total-timeout-seconds:" + DEFAULT_TOTAL_TIMEOUT_SECONDS + "}") int totalTimeoutSeconds,
+                             AiResponseValidator validator) {
+        this.gemini = gemini;
+        this.nvidia = nvidia;
+        this.zai = zai;
+        this.openRouter = openRouter;
+        this.mock = mock;
+        this.mockEnabled = mockEnabled;
+        this.validator = validator;
+        this.providerOrder = split(providerOrder);
+        this.maxAttempts = Math.max(1, Math.min(maxAttempts, 12));
+        this.totalTimeout = Duration.ofSeconds(totalTimeoutSeconds > 0 ? totalTimeoutSeconds : DEFAULT_TOTAL_TIMEOUT_SECONDS);
     }
 
     public RespostaIaCompletaDTO gerarMapaCompleto(GerarMapaIaRequestDTO request) {
         if (mockEnabled) {
-            LOGGER.info("Geração de IA executando exclusivamente com MOCK (farol.ai.mock-enabled=true)");
-            RespostaIaCompletaDTO completa = mockAiProvider.gerarMapaCompleto(request);
-            if (completa != null) {
-                return completa;
-            }
-            MapaIaResponseDTO mapa = mockAiProvider.gerarMapa(request);
-            return new RespostaIaCompletaDTO(mapa, 150, 850, "mock-pedagogico", "Mock", null);
+            LOGGER.info("Geração de IA executando com o provedor MOCK.");
+            RespostaIaCompletaDTO result = mock.gerarMapaCompleto(request);
+            if (result != null) return result;
+            MapaIaResponseDTO mapa = mock.gerarMapa(request);
+            return new RespostaIaCompletaDTO(mapa, 0, 0, "mock-pedagogico", "Mock", null);
         }
 
-        if (geminiAiProvider.estaDisponivel()) {
-            LOGGER.info("Geração de IA executando com GeminiAiProvider");
+        List<ConfiguredAttempt> attempts = new ArrayList<>();
+        for (String name : providerOrder) {
+            switch (name) {
+                case "gemini" -> addGemini(attempts);
+                case "nvidia" -> addCompatible(attempts, nvidia);
+                case "zai" -> addCompatible(attempts, zai);
+                case "openrouter" -> addCompatible(attempts, openRouter);
+                default -> LOGGER.warn("Provedor de IA desconhecido na ordem configurada: {}", name);
+            }
+        }
+        if (attempts.isEmpty()) throw new AiNotConfiguredException();
+
+        int limit = Math.min(maxAttempts, attempts.size());
+        long inicio = System.nanoTime();
+        long prazoFinal = inicio + totalTimeout.toNanos();
+        for (int i = 0; i < limit; i++) {
+            long tempoRestante = prazoFinal - System.nanoTime();
+            if (tempoRestante <= 0) {
+                LOGGER.warn("Prazo total de geração de IA atingido antes da tentativa {}/{}.", i + 1, limit);
+                break;
+            }
+            // Cada configuração restante recebe parte do tempo. O tempo poupado passa para a próxima.
+            Duration prazoTentativa = Duration.ofNanos(Math.max(1, tempoRestante / (limit - i)));
+            ConfiguredAttempt attempt = attempts.get(i);
+            LOGGER.info("Tentativa de IA {}/{} iniciada: provedor={}, modelo={}, quiz={}, tempo disponível={} ms.",
+                    i + 1, limit, attempt.providerName, attempt.model, request.isGerarQuizzes(), prazoTentativa.toMillis());
+            long inicioTentativa = System.nanoTime();
+            Long retryAfter = null;
             try {
-                return executarChamadaGeminiCompleta(request);
-            } catch (AiRateLimitException erro) {
-                Long retryAfter = erro.getRetryAfterSeconds();
-                if (retryAfter != null && retryAfter > MAX_WAIT_RETRY_SECONDS) {
-                    LOGGER.warn("Cota excedida com Retry-After de {}s (acima do limite seguro de espera de {}s). Não reintentando.",
-                            retryAfter, MAX_WAIT_RETRY_SECONDS);
-                    throw erro;
+                RespostaIaCompletaDTO result = attempt.operation.execute(request, prazoTentativa);
+                if (result == null || result.mapa() == null) throw new IllegalArgumentException("AI output is empty");
+                if (validator != null) {
+                    MapaIaResponseDTO valid = validator.validarESanitizar(result.mapa(), request.getTitulo(), request.isGerarQuizzes());
+                    result = new RespostaIaCompletaDTO(valid, result.tokensEntrada(), result.tokensSaida(),
+                            result.modelo(), result.provedor(), result.respostaBrutaJson());
                 }
-
-                long waitMs = (retryAfter != null && retryAfter > 0) ? (retryAfter * 1000L) : DEFAULT_RETRY_WAIT_MS;
-                LOGGER.warn("Cota excedida (HTTP 429). Executando retry único após {}ms...", waitMs);
-                try {
-                    Thread.sleep(waitMs);
-                    return executarChamadaGeminiCompleta(request);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw erro;
-                } catch (Exception retryErro) {
-                    LOGGER.error("Retry após HTTP 429 também falhou.");
-                    throw retryErro;
+                if (i > 0) LOGGER.info("Fallback de IA selecionado: provedor={}, modelo={}", attempt.providerName, result.modelo());
+                return result;
+            } catch (AiRateLimitException e) {
+                retryAfter = e.getRetryAfterSeconds();
+                registrarFalha(attempt, 429, inicioTentativa);
+            } catch (AiTemporarilyUnavailableException e) {
+                throw e;
+            } catch (ResponseStatusException e) {
+                int status = e.getStatusCode().value();
+                if (!isFallbackStatus(status)) {
+                    LOGGER.warn("Falha não elegível no provedor {} para o modelo {} (HTTP {}); fallback interrompido.",
+                            attempt.providerName, attempt.model, status);
+                    throw e;
                 }
-            } catch (ResponseStatusException erro) {
-                if (deveReintentar(erro)) {
-                    LOGGER.warn("Falha transitória com Gemini (status {}). Executando retry único...", erro.getStatusCode());
-                    try {
-                        Thread.sleep(DEFAULT_RETRY_WAIT_MS);
-                        return executarChamadaGeminiCompleta(request);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw erro;
-                    } catch (Exception retryErro) {
-                        LOGGER.error("Retry com Gemini também falhou.");
-                        throw retryErro;
-                    }
-                }
-                throw erro;
-            } catch (Exception erro) {
-                LOGGER.error("Falha inesperada no provedor de IA.");
-                throw erro;
+                registrarFalha(attempt, status, inicioTentativa);
+            } catch (IllegalArgumentException e) {
+                LOGGER.warn("Mapa inválido recebido: provedor={}, modelo={}.",
+                        attempt.providerName, attempt.model);
+            } catch (ResourceAccessException e) {
+                registrarFalha(attempt, 504, inicioTentativa);
+            }
+            if (i + 1 < limit) {
+                aguardarProximaTentativa(i + 1, retryAfter, prazoFinal);
             }
         }
-
-        LOGGER.error("Chave da Google Gemini API não configurada no servidor e farol.ai.mock-enabled=false.");
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "O serviço de inteligência artificial não está configurado no servidor.");
+        LOGGER.warn("Geração de IA encerrada sem mapa válido após {} ms.", millisDesde(inicio));
+        throw new AiTemporarilyUnavailableException();
     }
 
-    private RespostaIaCompletaDTO executarChamadaGeminiCompleta(GerarMapaIaRequestDTO request) {
-        RespostaIaCompletaDTO completa = geminiAiProvider.gerarMapaCompleto(request);
-        if (completa != null) {
-            return completa;
+    public MapaIaResponseDTO gerarMapa(GerarMapaIaRequestDTO request) {
+        return gerarMapaCompleto(request).mapa();
+    }
+
+    private boolean isFallbackStatus(int status) {
+        return (status >= 500 && status < 600) || status == 401 || status == 403 || status == 404
+                || status == 408 || status == 410 || status == 429;
+    }
+
+    private void registrarFalha(ConfiguredAttempt tentativa, int status, long inicio) {
+        LOGGER.warn("Tentativa de IA falhou: provedor={}, modelo={}, HTTP {}, duração={} ms.",
+                tentativa.providerName, tentativa.model, status, millisDesde(inicio));
+    }
+
+    private static long millisDesde(long inicio) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicio);
+    }
+
+    private void addGemini(List<ConfiguredAttempt> attempts) {
+        if (gemini == null || !gemini.estaDisponivel()) return;
+        for (String key : gemini.getApiKeys()) for (String model : gemini.getModels()) {
+            attempts.add(new ConfiguredAttempt("GEMINI", model,
+                    (request, prazo) -> gemini.gerarMapaCompleto(request, key, model, prazo)));
         }
-        MapaIaResponseDTO mapa = geminiAiProvider.gerarMapa(request);
-        return new RespostaIaCompletaDTO(mapa, 200, 800, "gemini-3.8-flash", "Google", null);
     }
 
-    private boolean deveReintentar(ResponseStatusException erro) {
-        HttpStatusCode status = erro.getStatusCode();
-        return status.equals(HttpStatus.TOO_MANY_REQUESTS)
-                || status.equals(HttpStatus.GATEWAY_TIMEOUT)
-                || status.equals(HttpStatus.BAD_GATEWAY)
-                || status.is5xxServerError();
+    private void addCompatible(List<ConfiguredAttempt> attempts, OpenAiCompatibleAiProvider provider) {
+        if (provider == null || !provider.estaDisponivel()) return;
+        for (String key : provider.getApiKeys()) {
+            List<String> models = provider.usesModelsArrayFallback()
+                    ? List.of(provider.getModels().get(0)) : provider.getModels();
+            for (String model : models) {
+                attempts.add(new ConfiguredAttempt(provider.getNome(), model,
+                        (request, prazo) -> provider.gerarMapaCompleto(request, key, model, prazo)));
+            }
+        }
     }
+
+    private void aguardarProximaTentativa(int failedAttempts, Long retryAfter, long prazoFinal) {
+        long disponivelMs = TimeUnit.NANOSECONDS.toMillis(prazoFinal - System.nanoTime());
+        if (disponivelMs <= 1) return;
+        long esperaMs = backoffComJitterMs(failedAttempts);
+        if (retryAfter != null && retryAfter >= 0 && retryAfter <= MAX_WAIT_RETRY_SECONDS) {
+            long retryMs = TimeUnit.SECONDS.toMillis(retryAfter);
+            if (retryMs < disponivelMs / 2) esperaMs = retryMs;
+        }
+        long pausaMs = Math.min(esperaMs, disponivelMs / 2);
+        if (pausaMs > 0) sleep(pausaMs);
+    }
+
+    static long limiteBackoffMs(int failedAttempts) {
+        int exponent = Math.min(Math.max(failedAttempts - 1, 0), 30);
+        long exponential = BASE_BACKOFF_MS << exponent;
+        return Math.min(exponential, MAX_BACKOFF_MS);
+    }
+
+    static long backoffComJitterMs(int failedAttempts) {
+        long capMs = limiteBackoffMs(failedAttempts);
+        return ThreadLocalRandom.current().nextLong(capMs + 1);
+    }
+    private void sleep(long ms) {
+        try { Thread.sleep(ms); }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AiTemporarilyUnavailableException(); }
+    }
+
+    private static List<String> split(String value) {
+        String order = value == null || value.isBlank() ? DEFAULT_PROVIDER_ORDER : value;
+        return Arrays.stream(order.split(","))
+                .map(String::trim)
+                .filter(name -> !name.isEmpty())
+                .map(name -> name.toLowerCase(Locale.ROOT))
+                .distinct()
+                .toList();
+    }
+
+    @FunctionalInterface
+    private interface Attempt {
+        RespostaIaCompletaDTO execute(GerarMapaIaRequestDTO request, Duration prazo);
+    }
+
+    private record ConfiguredAttempt(String providerName, String model, Attempt operation) {}
 }

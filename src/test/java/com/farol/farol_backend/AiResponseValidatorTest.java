@@ -164,4 +164,36 @@ class AiResponseValidatorTest {
         assertEquals(180, resultado.titulo().length());
         assertEquals(180, resultado.ilhas().get(0).titulo().length());
     }
+
+    @Test
+    @DisplayName("Deve manter quizzes válidos, omitir ausentes/inválidos e obedecer gerarQuizzes=false")
+    void deveValidarQuizOpcionalERespeitarFlag() {
+        List<MapaIaResponseDTO.AlternativaIaDTO> alternativas = List.of(
+                new MapaIaResponseDTO.AlternativaIaDTO("A"), new MapaIaResponseDTO.AlternativaIaDTO("B"),
+                new MapaIaResponseDTO.AlternativaIaDTO("C"), new MapaIaResponseDTO.AlternativaIaDTO("D"));
+        MapaIaResponseDTO.PerguntaIaDTO pergunta = new MapaIaResponseDTO.PerguntaIaDTO(
+                "Qual opção?", alternativas, 1, "A opção B aplica o conceito corretamente.");
+        MapaIaResponseDTO.QuizIaDTO valido = new MapaIaResponseDTO.QuizIaDTO("Revisão", "Confira o aprendizado.",
+                List.of(pergunta, pergunta, pergunta));
+        MapaIaResponseDTO.QuizIaDTO invalido = new MapaIaResponseDTO.QuizIaDTO("Inválido", "Descrição",
+                List.of(new MapaIaResponseDTO.PerguntaIaDTO("Pergunta", alternativas.subList(0, 3), 0, "Explicação")));
+        MapaIaResponseDTO.IlhaIaDTO comQuiz = new MapaIaResponseDTO.IlhaIaDTO(
+                "i1", "Fundamentos", "Desc", 0, 0.0, 0.0, null, List.of(), List.of(), valido);
+        MapaIaResponseDTO.IlhaIaDTO semQuiz = new MapaIaResponseDTO.IlhaIaDTO(
+                "i2", "Prática", "Desc", 1, 1.0, 0.0, null, List.of(), List.of());
+        MapaIaResponseDTO.IlhaIaDTO quizInvalido = new MapaIaResponseDTO.IlhaIaDTO(
+                "i3", "Resumo", "Desc", 2, 2.0, 0.0, null, List.of(), List.of(), invalido);
+        MapaIaResponseDTO bruto = new MapaIaResponseDTO("Trilha", "Desc", 30,
+                List.of(comQuiz, semQuiz, quizInvalido), List.of());
+
+        MapaIaResponseDTO comQuizzes = validator.validarESanitizar(bruto, "Trilha", true);
+        assertNotNull(comQuizzes.ilhas().get(0).quiz());
+        assertNull(comQuizzes.ilhas().get(1).quiz());
+        assertNull(comQuizzes.ilhas().get(2).quiz());
+
+        MapaIaResponseDTO semQuizzes = validator.validarESanitizar(bruto, "Trilha", false);
+        assertTrue(semQuizzes.ilhas().stream().allMatch(i -> i.quiz() == null));
+        MapaIaResponseDTO flagPadrao = validator.validarESanitizar(bruto, "Trilha");
+        assertTrue(flagPadrao.ilhas().stream().allMatch(i -> i.quiz() == null));
+    }
 }

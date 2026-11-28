@@ -103,7 +103,7 @@ class GenerationIaQuotaTest {
         );
 
         assertEquals(HttpStatus.GATEWAY_TIMEOUT, ex.getStatusCode());
-        verify(cotaIaService).registrarFalha(eq(123L), contains("Timeout no provedor"));
+        verify(cotaIaService).registrarFalha(eq(123L), eq("Falha na geração do mapa."));
         verifyNoInteractions(mapaPersistenceService);
     }
 
@@ -119,7 +119,7 @@ class GenerationIaQuotaTest {
         when(cotaIaService.reservarCotaIa(eq("user@farol.local"), eq(request), any(), any()))
                 .thenReturn(solicitacao);
         when(aiProviderManager.gerarMapaCompleto(request)).thenReturn(respostaIa);
-        when(aiResponseValidator.validarESanitizar(mapaInvalido, "Aprender Kotlin"))
+        when(aiResponseValidator.validarESanitizar(mapaInvalido, "Aprender Kotlin", false))
                 .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Árvore sem ilhas"));
 
         ResponseStatusException ex = assertThrows(
@@ -144,7 +144,7 @@ class GenerationIaQuotaTest {
         when(cotaIaService.reservarCotaIa(eq("user@farol.local"), eq(request), any(), any()))
                 .thenReturn(solicitacao);
         when(aiProviderManager.gerarMapaCompleto(request)).thenReturn(respostaIa);
-        when(aiResponseValidator.validarESanitizar(mapaValido, "Aprender C#")).thenReturn(mapaValido);
+        when(aiResponseValidator.validarESanitizar(mapaValido, "Aprender C#", false)).thenReturn(mapaValido);
 
         when(mapaPersistenceService.persistirMapaGerado(any(), eq("user@farol.local"), eq(125L), eq(250), eq(800), any()))
                 .thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Erro ao salvar etapas"));
@@ -175,7 +175,7 @@ class GenerationIaQuotaTest {
         when(cotaIaService.reservarCotaIa(eq("user@farol.local"), eq(request), any(), any()))
                 .thenReturn(solicitacao);
         when(aiProviderManager.gerarMapaCompleto(request)).thenReturn(respostaIa);
-        when(aiResponseValidator.validarESanitizar(mapa, "Aprender TypeScript")).thenReturn(mapa);
+        when(aiResponseValidator.validarESanitizar(mapa, "Aprender TypeScript", false)).thenReturn(mapa);
         when(mapaPersistenceService.persistirMapaGerado(mapa, "user@farol.local", 126L, 320, 950, "{\"raw\":true}"))
                 .thenReturn(arvoreEsperada);
 

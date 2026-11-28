@@ -84,16 +84,16 @@ public class GenerationService {
             try {
                 respostaIa = aiProviderManager.gerarMapaCompleto(request);
             } catch (Exception erro) {
-                cotaIaService.registrarFalha(solicitacaoId, erro.getMessage());
+                cotaIaService.registrarFalha(solicitacaoId, "Falha na geração do mapa.");
                 throw erro;
             }
 
             // 3. Validação e sanitização da árvore de ilhas e conexões
             MapaIaResponseDTO sanitizado;
             try {
-                sanitizado = aiResponseValidator.validarESanitizar(respostaIa.mapa(), request.getTitulo());
+                sanitizado = aiResponseValidator.validarESanitizar(respostaIa.mapa(), request.getTitulo(), request.isGerarQuizzes());
             } catch (Exception erro) {
-                cotaIaService.registrarFalha(solicitacaoId, "Resposta inválida da IA: " + erro.getMessage());
+                cotaIaService.registrarFalha(solicitacaoId, "Resposta inválida da IA.");
                 throw erro;
             }
 
@@ -108,7 +108,7 @@ public class GenerationService {
                         respostaIa.respostaBrutaJson()
                 );
             } catch (Exception erro) {
-                cotaIaService.registrarFalha(solicitacaoId, "Falha na persistência: " + erro.getMessage());
+                cotaIaService.registrarFalha(solicitacaoId, "Falha na persistência do mapa.");
                 throw erro;
             }
         }
@@ -123,7 +123,7 @@ public class GenerationService {
 
         planoLimiteService.validarLimiteParaCriacao(usuario);
         MapaIaResponseDTO bruto = aiProviderManager.gerarMapa(request);
-        MapaIaResponseDTO sanitizado = aiResponseValidator.validarESanitizar(bruto, request.getTitulo());
+        MapaIaResponseDTO sanitizado = aiResponseValidator.validarESanitizar(bruto, request.getTitulo(), request.isGerarQuizzes());
         return mapaPersistenceService.persistirMapaGerado(sanitizado, email);
     }
 }

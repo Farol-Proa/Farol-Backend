@@ -28,6 +28,8 @@ public class GerarMapaIaRequestDTO {
     @Size(max = 1000, message = "As preferências devem ter até 1000 caracteres.")
     private String preferencias;
 
+    private boolean gerarQuizzes;
+
     public GerarMapaIaRequestDTO() {}
 
     public GerarMapaIaRequestDTO(String titulo, String nivelConhecimento, String conhecimentosPrevios,
@@ -39,6 +41,10 @@ public class GerarMapaIaRequestDTO {
         this.prazoSemanas = prazoSemanas;
         this.preferencias = preferencias;
     }
+
+    public boolean isGerarQuizzes() { return gerarQuizzes; }
+
+    public void setGerarQuizzes(boolean gerarQuizzes) { this.gerarQuizzes = gerarQuizzes; }
 
     public String getTitulo() {
         return titulo;

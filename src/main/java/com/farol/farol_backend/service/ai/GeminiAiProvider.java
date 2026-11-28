@@ -9,12 +9,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -32,20 +29,22 @@ public class GeminiAiProvider implements AiProvider {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GeminiAiProvider.class);
 
-    private final String apiKey;
-    private final String model;
-    private final int timeoutSeconds;
+    private final java.util.List<String> apiKeys;
+    private final java.util.List<String> models;
+    private final Duration timeout;
     private final ObjectMapper objectMapper;
-    private final RestClient restClient;
+    private final MapaIaPrompt prompt;
+    private final AiHttpClient client;
 
     @Autowired
     public GeminiAiProvider(
-            @Value("${farol.ai.gemini.api-key:}") String apiKey,
-            @Value("${farol.ai.gemini.model:gemini-3.8-flash}") String model,
+            @Value("${farol.ai.gemini.api-keys:${farol.ai.gemini.api-key:}}") String apiKey,
+            @Value("${farol.ai.gemini.models:${farol.ai.gemini.model:gemini-3.8-flash}}") String model,
             @Value("${farol.ai.gemini.timeout-seconds:35}") int timeoutSeconds,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            MapaIaPrompt prompt
     ) {
-        this(apiKey, model, timeoutSeconds, objectMapper, null);
+        this(apiKey, model, timeoutSeconds, objectMapper, prompt, null);
     }
 
     public GeminiAiProvider(
@@ -53,24 +52,15 @@ public class GeminiAiProvider implements AiProvider {
             String model,
             int timeoutSeconds,
             ObjectMapper objectMapper,
+            MapaIaPrompt prompt,
             RestClient restClient
     ) {
-        this.apiKey = apiKey != null ? apiKey.trim() : "";
-        this.model = model != null && !model.isBlank() ? model.trim() : "gemini-3.8-flash";
-        this.timeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : 35;
+        this.apiKeys = splitConfig(apiKey);
+        this.models = splitConfig(model).isEmpty() ? java.util.List.of("gemini-3.8-flash") : splitConfig(model);
+        this.timeout = Duration.ofSeconds(timeoutSeconds > 0 ? timeoutSeconds : 35);
         this.objectMapper = objectMapper;
-
-        if (restClient != null) {
-            this.restClient = restClient;
-        } else {
-            SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(Duration.ofSeconds(5));
-            factory.setReadTimeout(Duration.ofSeconds(this.timeoutSeconds));
-
-            this.restClient = RestClient.builder()
-                    .requestFactory(factory)
-                    .build();
-        }
+        this.prompt = prompt;
+        this.client = new AiHttpClient("GEMINI", restClient);
     }
 
     @Override
@@ -80,7 +70,16 @@ public class GeminiAiProvider implements AiProvider {
 
     @Override
     public boolean estaDisponivel() {
-        return apiKey != null && !apiKey.isBlank();
+        return !apiKeys.isEmpty();
+    }
+
+    public java.util.List<String> getApiKeys() { return apiKeys; }
+    public java.util.List<String> getModels() { return models; }
+
+    private static java.util.List<String> splitConfig(String value) {
+        if (value == null || value.isBlank()) return java.util.List.of();
+        return java.util.Arrays.stream(value.split(","))
+                .map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
     }
 
     @Override
@@ -95,8 +94,17 @@ public class GeminiAiProvider implements AiProvider {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "O serviço de inteligência artificial não está habilitado no servidor.");
         }
 
+        return gerarMapaCompleto(request, apiKeys.get(0), models.get(0));
+    }
+
+    public RespostaIaCompletaDTO gerarMapaCompleto(GerarMapaIaRequestDTO request, String chave, String modelo) {
+        return gerarMapaCompleto(request, chave, modelo, timeout);
+    }
+
+    public RespostaIaCompletaDTO gerarMapaCompleto(GerarMapaIaRequestDTO request, String chave, String modelo, Duration limite) {
         try {
-            return executarRequisicaoGemini(request, this.model);
+            Duration prazo = timeout.compareTo(limite) < 0 ? timeout : limite;
+            return executarRequisicaoGemini(request, modelo, chave, prazo);
         } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden erro) {
             LOGGER.error("Falha de autenticação/permissão na Google Gemini API (HTTP {}). Chave de API inválida ou sem permissão.", erro.getStatusCode());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Serviço de inteligência artificial indisponível por falha de configuração de acesso.");
@@ -107,56 +115,49 @@ public class GeminiAiProvider implements AiProvider {
             throw new AiRateLimitException("A cota de inteligência artificial foi atingida temporariamente. Aguarde um minuto e tente novamente.", retryAfter);
 
         } catch (HttpClientErrorException.BadRequest erro) {
-            LOGGER.error("Parâmetros inválidos enviados à Google Gemini API (HTTP 400). Detalhes: {}", sanitizarErro(erro.getResponseBodyAsString()));
+            LOGGER.warn("Google Gemini rejeitou a solicitação (HTTP 400).");
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Não foi possível processar a solicitação com os parâmetros informados. Verifique os dados e tente novamente.");
 
         } catch (HttpClientErrorException.NotFound erro) {
-            LOGGER.error("Modelo de IA '{}' não encontrado na Google Gemini API (HTTP 404). Detalhes: {}", model, sanitizarErro(erro.getResponseBodyAsString()));
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "O modelo de inteligência artificial configurado ('" + model + "') não foi encontrado no provedor Google.");
+            LOGGER.warn("Modelo Gemini '{}' não foi encontrado (HTTP 404).", modelo);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "O modelo de inteligência artificial configurado não foi encontrado no provedor Google.");
 
         } catch (HttpServerErrorException erro) {
-            LOGGER.error("Google Gemini API retornou erro de servidor (HTTP {}). Detalhes: {}", erro.getStatusCode(), sanitizarErro(erro.getResponseBodyAsString()));
+            LOGGER.warn("Google Gemini retornou falha de servidor (HTTP {}).", erro.getStatusCode());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "O serviço de inteligência artificial está temporariamente instável. Tente novamente em instantes.");
-
-        } catch (ResourceAccessException erro) {
-            LOGGER.error("Timeout ou falha de conectividade com a Google Gemini API após {}s.", timeoutSeconds);
-            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "O serviço de inteligência artificial demorou para responder. Tente novamente.");
 
         } catch (ResponseStatusException erro) {
             throw erro;
 
         } catch (Exception erro) {
-            LOGGER.error("Falha ao processar resposta da Google Gemini API: {}", erro.getMessage());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "A inteligência artificial retornou um formato inesperado: " + erro.getMessage());
+            LOGGER.warn("Resposta Gemini inválida ou inesperada.");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "A inteligência artificial retornou um formato inesperado.");
         }
     }
 
-    private RespostaIaCompletaDTO executarRequisicaoGemini(GerarMapaIaRequestDTO request, String modeloAlvo) throws Exception {
+    private RespostaIaCompletaDTO executarRequisicaoGemini(GerarMapaIaRequestDTO request, String modeloAlvo,
+                                                           String chave, Duration prazo) throws Exception {
         String url = String.format(
                 "https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent",
                 modeloAlvo
         );
 
         ObjectNode requestBody = objectMapper.createObjectNode();
-        requestBody.set("systemInstruction", criarSystemInstruction());
+        requestBody.putObject("systemInstruction")
+                .putArray("parts").addObject().put("text", prompt.systemInstruction());
 
         ArrayNode contents = requestBody.putArray("contents");
-        contents.add(criarUserContent(request));
+        ObjectNode userContent = contents.addObject();
+        userContent.put("role", "user").putArray("parts").addObject().put("text", prompt.userContent(request));
 
         ObjectNode generationConfig = requestBody.putObject("generationConfig");
         generationConfig.put("responseMimeType", "application/json");
         generationConfig.put("temperature", 0.2);
-        generationConfig.set("responseSchema", criarResponseSchema());
+        generationConfig.set("responseSchema", criarResponseSchema(request.isGerarQuizzes()));
 
         LOGGER.info("Enviando requisição de geração de mapa para o modelo Gemini: {}", modeloAlvo);
 
-        String responseJson = restClient.post()
-                .uri(url)
-                .header("x-goog-api-key", apiKey)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(requestBody.toString())
-                .retrieve()
-                .body(String.class);
+        String responseJson = client.post(url, "x-goog-api-key", chave, requestBody.toString(), prazo);
 
         MapaIaResponseDTO resultado = extrairEResolverJson(responseJson);
 
@@ -170,11 +171,6 @@ public class GeminiAiProvider implements AiProvider {
         } catch (Exception ignored) {
         }
 
-        if (promptTokens == 0 && completionTokens == 0) {
-            promptTokens = Math.max(100, requestBody.toString().length() / 4);
-            completionTokens = Math.max(200, responseJson != null ? responseJson.length() / 4 : 500);
-        }
-
         LOGGER.info("Mapa gerado com sucesso pelo Gemini ({} ilhas, {} conexões, {} tokens entrada, {} tokens saída).",
                 resultado.ilhas() != null ? resultado.ilhas().size() : 0,
                 resultado.conexoes() != null ? resultado.conexoes().size() : 0,
@@ -182,65 +178,8 @@ public class GeminiAiProvider implements AiProvider {
         return new RespostaIaCompletaDTO(resultado, promptTokens, completionTokens, modeloAlvo, "Google", responseJson);
     }
 
-    private String sanitizarErro(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return "sem detalhes";
-        }
-        String sanitizado = raw.replaceAll("AIza[0-9A-Za-z\\-_]{35}", "[CHAVE_OCULTA]");
-        return sanitizado.length() > 500 ? sanitizado.substring(0, 500) : sanitizado;
-    }
-
-    private ObjectNode criarSystemInstruction() {
-        ObjectNode systemInstruction = objectMapper.createObjectNode();
-        ArrayNode parts = systemInstruction.putArray("parts");
-        parts.addObject().put("text", """
-            Você é o motor pedagógico de inteligência artificial do Farol, uma plataforma acolhedora de orientação e planejamento de estudos.
-            Sua missão é transformar os parâmetros de aprendizagem do usuário em uma trilha visual estruturada de 3 a 5 etapas (chamadas Ilhas), conectadas em um grafo direcionado progressivo, claro e motivador.
-            
-            DIRETRIZES MANDATÓRIAS DO DOMÍNIO FAROL:
-            1. Crie entre 3 e 5 ilhas progressivas, numeradas com índice 'ordem' sequencial iniciando em 0.
-            2. Cada ilha deve possuir:
-               - "tempId": identificador temporário único ("ilha-1", "ilha-2", etc.).
-               - "titulo": objetivo da etapa em até 100 caracteres.
-               - "descricao": visão clara do aprendizado proporcionado.
-               - "ordem": índice sequencial começando em 0.
-               - "posicaoX" e "posicaoY": coordenadas visuais para o canvas. Use espaçamento horizontal de 330px entre ilhas consecutivas (ex: x=150, 480, 810... y=120).
-               - "conteudo": objeto com "schemaVersion": 1 e "blocks" contendo blocos com "id", "type" ("heading", "paragraph", "list", "callout", "code", "reference") e "content": {"text": "..."}.
-               - "topicos": lista de 2 a 4 tópicos essenciais com "titulo", "descricao" e "obrigatorio" (true ou false).
-               - "tarefas": lista de 1 a 3 tarefas práticas com "titulo", "descricao", "obrigatoria" (true ou false) e "diasAposInicio" progressivo.
-            3. Conexões: defina conexões direcionadas conectando a trilha logicamente do início ao fim (ex: ilha-1 -> ilha-2 -> ilha-3). Nunca conecte uma ilha a ela mesma.
-            4. O idioma deve ser rigorosamente Português do Brasil.
-            """);
-        return systemInstruction;
-    }
-
-    private ObjectNode criarUserContent(GerarMapaIaRequestDTO request) {
-        ObjectNode userContent = objectMapper.createObjectNode();
-        userContent.put("role", "user");
-        ArrayNode parts = userContent.putArray("parts");
-
-        String promptUsuario = String.format("""
-            Parâmetros do usuário para elaboração da rota de estudo:
-            - Objetivo de aprendizagem: %s
-            - Nível de conhecimento: %s
-            - Conhecimentos prévios: %s
-            - Disponibilidade semanal: %s horas por semana
-            - Prazo estimado: %s semanas
-            - Preferências e metodologia: %s
-            """,
-                sanitizar(request.getTitulo(), 180),
-                sanitizar(request.getNivelConhecimento(), 50),
-                sanitizar(request.getConhecimentosPrevios(), 1000),
-                request.getDisponibilidadeSemanalHoras() != null ? request.getDisponibilidadeSemanalHoras() : 10,
-                request.getPrazoSemanas() != null ? request.getPrazoSemanas() : 8,
-                sanitizar(request.getPreferencias(), 1000)
-        );
-
-        parts.addObject().put("text", promptUsuario);
-        return userContent;
-    }
-
-    private ObjectNode criarResponseSchema() {
+    // Este schema estruturado é específico da API Gemini; os demais provedores recebem o prompt em texto e JSON mode.
+    private ObjectNode criarResponseSchema(boolean gerarQuizzes) {
         ObjectNode schema = objectMapper.createObjectNode();
         schema.put("type", "OBJECT");
 
@@ -262,6 +201,10 @@ public class GeminiAiProvider implements AiProvider {
         ilhaProps.putObject("ordem").put("type", "INTEGER");
         ilhaProps.putObject("posicaoX").put("type", "NUMBER");
         ilhaProps.putObject("posicaoY").put("type", "NUMBER");
+
+        if (gerarQuizzes) {
+            adicionarSchemaQuiz(ilhaProps);
+        }
 
         // Conteudo
         ObjectNode conteudo = ilhaProps.putObject("conteudo");
@@ -328,6 +271,31 @@ public class GeminiAiProvider implements AiProvider {
         rootReq.add("titulo").add("descricao").add("ilhas").add("conexoes");
 
         return schema;
+    }
+
+    private void adicionarSchemaQuiz(ObjectNode ilhaProps) {
+        ObjectNode quiz = ilhaProps.putObject("quiz");
+        quiz.put("type", "OBJECT");
+        ObjectNode quizProps = quiz.putObject("properties");
+        quizProps.putObject("titulo").put("type", "STRING");
+        quizProps.putObject("descricao").put("type", "STRING");
+        ObjectNode perguntas = quizProps.putObject("perguntas");
+        perguntas.put("type", "ARRAY");
+        ObjectNode pergunta = perguntas.putObject("items");
+        pergunta.put("type", "OBJECT");
+        ObjectNode perguntaProps = pergunta.putObject("properties");
+        perguntaProps.putObject("enunciado").put("type", "STRING");
+        perguntaProps.putObject("alternativaCorretaIndice").put("type", "INTEGER");
+        perguntaProps.putObject("explicacao").put("type", "STRING");
+        ObjectNode alternativas = perguntaProps.putObject("alternativas");
+        alternativas.put("type", "ARRAY");
+        ObjectNode alternativa = alternativas.putObject("items");
+        alternativa.put("type", "OBJECT");
+        alternativa.putObject("properties").putObject("texto").put("type", "STRING");
+        alternativa.putArray("required").add("texto");
+        pergunta.putArray("required").add("enunciado").add("alternativas")
+                .add("alternativaCorretaIndice").add("explicacao");
+        quiz.putArray("required").add("titulo").add("descricao").add("perguntas");
     }
 
     private String sanitizar(String texto, int maxChars) {
