@@ -76,10 +76,12 @@ public abstract class OpenAiCompatibleAiProvider implements AiProvider {
         }
         body.put("temperature", 0.2);
         body.put("stream", false);
-        body.putObject("response_format").put("type", "json_object");
+        boolean schemaEnviado = configurarFormato(body, request.isGerarQuizzes(), model);
+        String instrucao = prompt.systemInstruction();
+        if (!schemaEnviado) instrucao += MapaIaContrato.instrucaoFormato(request.isGerarQuizzes());
         configurarRequisicao(body, request, model);
         ArrayNode messages = body.putArray("messages");
-        messages.addObject().put("role", "system").put("content", prompt.systemInstruction());
+        messages.addObject().put("role", "system").put("content", instrucao);
         messages.addObject().put("role", "user").put("content", prompt.userContent(request));
 
         try {
@@ -87,16 +89,18 @@ public abstract class OpenAiCompatibleAiProvider implements AiProvider {
             String raw = client.post(baseUrl, HttpHeaders.AUTHORIZATION, "Bearer " + key, body.toString(), prazo);
             JsonNode root = mapper.readTree(raw);
             JsonNode choice = root.path("choices").path(0);
-            String content = choice.path("message").path("content").asText("");
-            if (choice.path("finish_reason").asText("").equals("length")) {
-                LOGGER.warn("{} atingiu o limite de saída e retornou texto incompleto.", name);
+            JsonNode mensagem = choice.path("message");
+            String motivo = choice.path("finish_reason").asText("");
+            if (root.has("error") || (!motivo.isEmpty() && !motivo.equals("stop"))
+                    || mensagem.hasNonNull("refusal")) {
+                LOGGER.warn("{} não concluiu a resposta do mapa.", name);
                 throw respostaInvalida();
             }
-            if (content.isBlank()) {
-                LOGGER.warn("{} retornou uma resposta sem conteúdo de mapa.", name);
+            JsonNode content = mensagem.path("content");
+            if (!content.isTextual() || content.asText().isBlank()) {
                 throw respostaInvalida();
             }
-            MapaIaResponseDTO mapa = mapper.readValue(stripFence(content), MapaIaResponseDTO.class);
+            MapaIaResponseDTO mapa = MapaIaContrato.interpretar(mapper, content.asText(), request.isGerarQuizzes());
             int input = root.path("usage").path("prompt_tokens").asInt(0);
             int output = root.path("usage").path("completion_tokens").asInt(0);
             String actualModel = root.path("model").asText(model);
@@ -123,20 +127,28 @@ public abstract class OpenAiCompatibleAiProvider implements AiProvider {
 
     protected void configurarRequisicao(ObjectNode body, GerarMapaIaRequestDTO request, String model) {}
 
+    protected boolean configurarFormato(ObjectNode body, boolean gerarQuizzes, String model) {
+        body.putObject("response_format").put("type", "json_object");
+        return false;
+    }
+
+    protected boolean usaEndpoint(String endpoint) {
+        return baseUrl.equals(endpoint);
+    }
+
+    protected void enviarSchema(ObjectNode body, boolean gerarQuizzes, boolean estrito) {
+        ObjectNode formato = body.putObject("response_format").put("type", "json_schema")
+                .putObject("json_schema").put("name", MapaIaContrato.NOME_SCHEMA);
+        if (estrito) formato.put("strict", true);
+        formato.set("schema", estrito ? MapaIaContrato.schemaEstrito(gerarQuizzes) : MapaIaContrato.schema(gerarQuizzes));
+    }
+
     protected HttpStatus statusDeRequisicaoRejeitada(HttpClientErrorException.BadRequest erro) {
         return HttpStatus.BAD_REQUEST;
     }
 
     private ResponseStatusException respostaInvalida() {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "A inteligência artificial retornou uma resposta inválida.");
-    }
-
-    private static String stripFence(String value) {
-        String s = value.trim();
-        if (s.startsWith("```json")) s = s.substring(7);
-        else if (s.startsWith("```")) s = s.substring(3);
-        if (s.endsWith("```")) s = s.substring(0, s.length() - 3);
-        return s.trim();
     }
 
     private static List<String> split(String value) {

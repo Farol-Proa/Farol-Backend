@@ -1,0 +1,169 @@
+{
+  "type": "object",
+  "properties": {
+    "titulo": {"type": "string"},
+    "descricao": {"type": "string"},
+    "prazoDias": {
+      "type": "integer",
+      "description": "Prazo total do mapa em dias."
+    },
+    "ilhas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "tempId": {
+            "type": "string",
+            "description": "Identificador temporário único nesta trilha."
+          },
+          "titulo": {"type": "string"},
+          "descricao": {"type": "string"},
+          "ordem": {
+            "type": "integer",
+            "description": "Posição na sequência, começando em zero."
+          },
+          "posicaoX": {"type": "number"},
+          "posicaoY": {"type": "number"},
+          "conteudo": {
+            "type": "object",
+            "properties": {
+              "schemaVersion": {
+                "type": "integer",
+                "description": "Use 1."
+              },
+              "blocks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {"type": "string"},
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "heading",
+                        "paragraph",
+                        "list",
+                        "callout",
+                        "code",
+                        "reference"
+                      ]
+                    },
+                    "content": {
+                      "type": "object",
+                      "properties": {
+                        "text": {"type": "string"},
+                        "items": {
+                          "type": "array",
+                          "items": {"type": "string"}
+                        },
+                        "code": {"type": "string"},
+                        "language": {"type": "string"},
+                        "title": {"type": "string"},
+                        "url": {
+                          "type": "string",
+                          "description": "URL HTTP ou HTTPS para blocos de referência."
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["id", "type", "content"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["schemaVersion", "blocks"],
+            "additionalProperties": false
+          },
+          "topicos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "titulo": {"type": "string"},
+                "descricao": {"type": "string"},
+                "obrigatorio": {"type": "boolean"}
+              },
+              "required": ["titulo"],
+              "additionalProperties": false
+            }
+          },
+          "tarefas": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "titulo": {"type": "string"},
+                "descricao": {"type": "string"},
+                "obrigatoria": {"type": "boolean"},
+                "diasAposInicio": {"type": "integer"}
+              },
+              "required": ["titulo"],
+              "additionalProperties": false
+            }
+          },
+          "quiz": {
+            "type": "object",
+            "properties": {
+              "titulo": {"type": "string"},
+              "descricao": {"type": "string"},
+              "perguntas": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "enunciado": {"type": "string"},
+                    "alternativas": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "texto": {"type": "string"}
+                        },
+                        "required": ["texto"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "alternativaCorretaIndice": {
+                      "type": "integer",
+                      "description": "Índice a partir de zero na lista de alternativas."
+                    },
+                    "explicacao": {"type": "string"}
+                  },
+                  "required": ["enunciado", "alternativas", "alternativaCorretaIndice", "explicacao"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["titulo", "descricao", "perguntas"],
+            "additionalProperties": false,
+            "description": "Opcional. Inclua apenas nas ilhas adequadas à verificação de aprendizado."
+          }
+        },
+        "required": ["tempId", "titulo"],
+        "additionalProperties": false
+      }
+    },
+    "conexoes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "origemTempId": {
+            "type": "string",
+            "description": "tempId da ilha de origem."
+          },
+          "destinoTempId": {
+            "type": "string",
+            "description": "tempId da ilha de destino."
+          }
+        },
+        "required": ["origemTempId", "destinoTempId"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["titulo", "ilhas"],
+  "additionalProperties": false
+}

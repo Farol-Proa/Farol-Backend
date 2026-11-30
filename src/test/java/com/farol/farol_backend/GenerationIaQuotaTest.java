@@ -108,6 +108,36 @@ class GenerationIaQuotaTest {
     }
 
     @Test
+    void esgotarProvedoresAposMapasInvalidosLiberaCotaSemPersistir() {
+        var request = new GerarMapaIaRequestDTO("Aprender Rust", "Iniciante", null, 10, 8, null);
+        var gemini = mock(GeminiAiProvider.class);
+        var nvidia = mock(NvidiaAiProvider.class);
+        when(gemini.estaDisponivel()).thenReturn(true);
+        when(gemini.getApiKeys()).thenReturn(List.of("chave-teste"));
+        when(gemini.getModels()).thenReturn(List.of("modelo-gemini"));
+        when(nvidia.estaDisponivel()).thenReturn(true);
+        when(nvidia.getApiKeys()).thenReturn(List.of("chave-teste"));
+        when(nvidia.getModels()).thenReturn(List.of("modelo-nvidia"));
+        when(gemini.gerarMapaCompleto(eq(request), any(), any(), any()))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY));
+        when(nvidia.gerarMapaCompleto(eq(request), any(), any(), any()))
+                .thenReturn(new RespostaIaCompletaDTO(
+                        new MapaIaResponseDTO("Trilha", null, null, List.of(), null),
+                        2, 5, "modelo-nvidia", "NVIDIA", null));
+        var validator = new AiResponseValidator(new tools.jackson.databind.ObjectMapper());
+        var manager = new AiProviderManager(gemini, nvidia, null, null, false,
+                "gemini,nvidia", 2, validator);
+        var service = new GenerationService(usuarioRepository, objetivoRepository, manager, validator,
+                mapaPersistenceService, planoLimiteService, cotaIaService, "modelo-gemini", false);
+        when(cotaIaService.reservarCotaIa(eq("user@farol.local"), eq(request), any(), any()))
+                .thenReturn(criarSolicitacaoMock(456L));
+
+        assertThrows(AiTemporarilyUnavailableException.class, () -> service.gerarMapa(request, "user@farol.local"));
+        verify(cotaIaService).registrarFalha(456L, "Falha na geração do mapa.");
+        verifyNoInteractions(mapaPersistenceService);
+    }
+
+    @Test
     @DisplayName("Deve registrar falha liberando cota quando a resposta da IA for inválida")
     void deveRegistrarFalhaQuandoRespostaIaInvalida() {
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Aprender Kotlin", "Iniciante", null, 10, 8, null);

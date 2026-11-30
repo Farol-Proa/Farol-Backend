@@ -209,8 +209,8 @@ class GeracaoQuizFallbackHttpIntegrationTest {
         JsonNode pedido = chamadas.getLast().pedido();
         assertEquals("principal", pedido.path("models").path(0).asText());
         String instrucao = pedido.path("messages").path(0).path("content").asText();
-        assertTrue(instrucao.contains("\"ilhas\" (array of island objects)"));
-        assertTrue(instrucao.contains("alternativaCorretaIndice"));
+        assertTrue(instrucao.contains("\"ilhas\":{\"type\":\"array\""));
+        assertEquals(gerarQuizzes, instrucao.contains("alternativaCorretaIndice"));
         assertTrue(pedido.path("messages").path(1).path("content").asText()
                 .contains(gerarQuizzes ? "Generate quizzes: yes" : "Generate quizzes: no"));
     }

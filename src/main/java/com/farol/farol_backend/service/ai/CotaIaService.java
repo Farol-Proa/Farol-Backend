@@ -128,8 +128,8 @@ public class CotaIaService {
         solicitacao.setSolicitadaEm(agoraSp.toLocalDateTime());
 
         SolicitacaoIa salva = solicitacaoIaRepository.save(solicitacao);
-        LOGGER.info("Reserva de cota de IA realizada com sucesso para usuário {} (Solicitação ID: {}, Plano: {})",
-                usuario.getEmail(), salva.getId(), plano.nomePlano());
+        LOGGER.info("Reserva de cota de IA realizada (Solicitação ID: {}, Plano: {})",
+                salva.getId(), plano.nomePlano());
         return salva;
     }
 

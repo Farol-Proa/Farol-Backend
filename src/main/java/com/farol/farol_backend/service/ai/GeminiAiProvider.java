@@ -23,11 +23,14 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Set;
 
 @Component
 public class GeminiAiProvider implements AiProvider {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GeminiAiProvider.class);
+
+    private static final Set<String> MODELOS_COM_SCHEMA = Set.of("gemini-3.8-flash", "gemini-3.5-flash-lite");
 
     private final java.util.List<String> apiKeys;
     private final java.util.List<String> models;
@@ -142,24 +145,33 @@ public class GeminiAiProvider implements AiProvider {
                 modeloAlvo
         );
 
+        boolean gerarQuizzes = request.isGerarQuizzes();
+        boolean suportaSchema = MODELOS_COM_SCHEMA.contains(modeloAlvo);
+        String instrucao = prompt.systemInstruction();
+        if (!suportaSchema) instrucao += MapaIaContrato.instrucaoFormato(gerarQuizzes);
+
         ObjectNode requestBody = objectMapper.createObjectNode();
         requestBody.putObject("systemInstruction")
-                .putArray("parts").addObject().put("text", prompt.systemInstruction());
+                .putArray("parts").addObject().put("text", instrucao);
 
         ArrayNode contents = requestBody.putArray("contents");
         ObjectNode userContent = contents.addObject();
         userContent.put("role", "user").putArray("parts").addObject().put("text", prompt.userContent(request));
 
         ObjectNode generationConfig = requestBody.putObject("generationConfig");
-        generationConfig.put("responseMimeType", "application/json");
         generationConfig.put("temperature", 0.2);
-        generationConfig.set("responseSchema", criarResponseSchema(request.isGerarQuizzes()));
+        if (suportaSchema) {
+            generationConfig.putObject("responseFormat").putObject("text")
+                    .put("mimeType", "APPLICATION_JSON").set("schema", MapaIaContrato.schema(gerarQuizzes));
+        } else {
+            generationConfig.put("responseMimeType", "application/json");
+        }
 
         LOGGER.info("Enviando requisição de geração de mapa para o modelo Gemini: {}", modeloAlvo);
 
         String responseJson = client.post(url, "x-goog-api-key", chave, requestBody.toString(), prazo);
 
-        MapaIaResponseDTO resultado = extrairEResolverJson(responseJson);
+        MapaIaResponseDTO resultado = extrairEResolverJson(responseJson, gerarQuizzes);
 
         int promptTokens = 0;
         int completionTokens = 0;
@@ -178,187 +190,20 @@ public class GeminiAiProvider implements AiProvider {
         return new RespostaIaCompletaDTO(resultado, promptTokens, completionTokens, modeloAlvo, "Google", responseJson);
     }
 
-    // Este schema estruturado é específico da API Gemini; os demais provedores recebem o prompt em texto e JSON mode.
-    private ObjectNode criarResponseSchema(boolean gerarQuizzes) {
-        ObjectNode schema = objectMapper.createObjectNode();
-        schema.put("type", "OBJECT");
-
-        ObjectNode properties = schema.putObject("properties");
-        properties.putObject("titulo").put("type", "STRING");
-        properties.putObject("descricao").put("type", "STRING");
-        properties.putObject("prazoDias").put("type", "INTEGER");
-
-        // Ilhas array
-        ObjectNode ilhasProperty = properties.putObject("ilhas");
-        ilhasProperty.put("type", "ARRAY");
-        ObjectNode ilhaItem = ilhasProperty.putObject("items");
-        ilhaItem.put("type", "OBJECT");
-
-        ObjectNode ilhaProps = ilhaItem.putObject("properties");
-        ilhaProps.putObject("tempId").put("type", "STRING");
-        ilhaProps.putObject("titulo").put("type", "STRING");
-        ilhaProps.putObject("descricao").put("type", "STRING");
-        ilhaProps.putObject("ordem").put("type", "INTEGER");
-        ilhaProps.putObject("posicaoX").put("type", "NUMBER");
-        ilhaProps.putObject("posicaoY").put("type", "NUMBER");
-
-        if (gerarQuizzes) {
-            adicionarSchemaQuiz(ilhaProps);
+    private MapaIaResponseDTO extrairEResolverJson(String responseJson, boolean gerarQuizzes) {
+        JsonNode root = objectMapper.readTree(responseJson);
+        JsonNode candidato = root.path("candidates").path(0);
+        String motivo = candidato.path("finishReason").asText("");
+        if (root.has("error") || (!motivo.isEmpty() && !"STOP".equals(motivo))) {
+            throw new IllegalArgumentException("O Gemini n?o concluiu a resposta.");
         }
-
-        // Conteudo
-        ObjectNode conteudo = ilhaProps.putObject("conteudo");
-        conteudo.put("type", "OBJECT");
-        ObjectNode conteudoProps = conteudo.putObject("properties");
-        conteudoProps.putObject("schemaVersion").put("type", "INTEGER");
-
-        ObjectNode blocks = conteudoProps.putObject("blocks");
-        blocks.put("type", "ARRAY");
-        ObjectNode blockItem = blocks.putObject("items");
-        blockItem.put("type", "OBJECT");
-        ObjectNode blockProps = blockItem.putObject("properties");
-        blockProps.putObject("id").put("type", "STRING");
-        blockProps.putObject("type").put("type", "STRING");
-        ObjectNode contentObj = blockProps.putObject("content");
-        contentObj.put("type", "OBJECT");
-        contentObj.putObject("properties").putObject("text").put("type", "STRING");
-        ArrayNode blockReq = blockItem.putArray("required");
-        blockReq.add("id").add("type").add("content");
-
-        ArrayNode conteudoReq = conteudo.putArray("required");
-        conteudoReq.add("schemaVersion").add("blocks");
-
-        // Topicos
-        ObjectNode topicos = ilhaProps.putObject("topicos");
-        topicos.put("type", "ARRAY");
-        ObjectNode topicoItem = topicos.putObject("items");
-        topicoItem.put("type", "OBJECT");
-        ObjectNode topicoProps = topicoItem.putObject("properties");
-        topicoProps.putObject("titulo").put("type", "STRING");
-        topicoProps.putObject("descricao").put("type", "STRING");
-        topicoProps.putObject("obrigatorio").put("type", "BOOLEAN");
-        ArrayNode topicoReq = topicoItem.putArray("required");
-        topicoReq.add("titulo").add("obrigatorio");
-
-        // Tarefas
-        ObjectNode tarefas = ilhaProps.putObject("tarefas");
-        tarefas.put("type", "ARRAY");
-        ObjectNode tarefaItem = tarefas.putObject("items");
-        tarefaItem.put("type", "OBJECT");
-        ObjectNode tarefaProps = tarefaItem.putObject("properties");
-        tarefaProps.putObject("titulo").put("type", "STRING");
-        tarefaProps.putObject("descricao").put("type", "STRING");
-        tarefaProps.putObject("obrigatoria").put("type", "BOOLEAN");
-        tarefaProps.putObject("diasAposInicio").put("type", "INTEGER");
-        ArrayNode tarefaReq = tarefaItem.putArray("required");
-        tarefaReq.add("titulo").add("obrigatoria");
-
-        ArrayNode ilhaReq = ilhaItem.putArray("required");
-        ilhaReq.add("tempId").add("titulo").add("ordem").add("posicaoX").add("posicaoY").add("conteudo").add("topicos").add("tarefas");
-
-        // Conexoes
-        ObjectNode conexoesProperty = properties.putObject("conexoes");
-        conexoesProperty.put("type", "ARRAY");
-        ObjectNode conexaoItem = conexoesProperty.putObject("items");
-        conexaoItem.put("type", "OBJECT");
-        ObjectNode conexaoProps = conexaoItem.putObject("properties");
-        conexaoProps.putObject("origemTempId").put("type", "STRING");
-        conexaoProps.putObject("destinoTempId").put("type", "STRING");
-        ArrayNode conexaoReq = conexaoItem.putArray("required");
-        conexaoReq.add("origemTempId").add("destinoTempId");
-
-        ArrayNode rootReq = schema.putArray("required");
-        rootReq.add("titulo").add("descricao").add("ilhas").add("conexoes");
-
-        return schema;
-    }
-
-    private void adicionarSchemaQuiz(ObjectNode ilhaProps) {
-        ObjectNode quiz = ilhaProps.putObject("quiz");
-        quiz.put("type", "OBJECT");
-        ObjectNode quizProps = quiz.putObject("properties");
-        quizProps.putObject("titulo").put("type", "STRING");
-        quizProps.putObject("descricao").put("type", "STRING");
-        ObjectNode perguntas = quizProps.putObject("perguntas");
-        perguntas.put("type", "ARRAY");
-        ObjectNode pergunta = perguntas.putObject("items");
-        pergunta.put("type", "OBJECT");
-        ObjectNode perguntaProps = pergunta.putObject("properties");
-        perguntaProps.putObject("enunciado").put("type", "STRING");
-        perguntaProps.putObject("alternativaCorretaIndice").put("type", "INTEGER");
-        perguntaProps.putObject("explicacao").put("type", "STRING");
-        ObjectNode alternativas = perguntaProps.putObject("alternativas");
-        alternativas.put("type", "ARRAY");
-        ObjectNode alternativa = alternativas.putObject("items");
-        alternativa.put("type", "OBJECT");
-        alternativa.putObject("properties").putObject("texto").put("type", "STRING");
-        alternativa.putArray("required").add("texto");
-        pergunta.putArray("required").add("enunciado").add("alternativas")
-                .add("alternativaCorretaIndice").add("explicacao");
-        quiz.putArray("required").add("titulo").add("descricao").add("perguntas");
-    }
-
-    private String sanitizar(String texto, int maxChars) {
-        if (texto == null) {
-            return "";
-        }
-        // Remove caracteres de controle não imprimíveis, mantendo quebras de linha e tabs comuns
-        String limpo = texto.replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", "").trim();
-        if (limpo.length() > maxChars) {
-            limpo = limpo.substring(0, maxChars);
-        }
-        return limpo;
-    }
-
-    private MapaIaResponseDTO extrairEResolverJson(String responseJson) throws Exception {
-        JsonNode rootNode = objectMapper.readTree(responseJson);
-
-        if (rootNode.has("error")) {
-            JsonNode errorNode = rootNode.path("error");
-            String mensagemErro = errorNode.path("message").asText("Erro desconhecido retornado pela API");
-            throw new IllegalStateException("Google Gemini API retornou erro: " + mensagemErro);
-        }
-
-        JsonNode candidates = rootNode.path("candidates");
-        if (candidates.isMissingNode() || !candidates.isArray() || candidates.isEmpty()) {
-            JsonNode promptFeedback = rootNode.path("promptFeedback");
-            String blockReason = promptFeedback.path("blockReason").asText("");
-            if (!blockReason.isBlank()) {
-                throw new IllegalStateException("A solicitação foi bloqueada pelo filtro de segurança da IA: " + blockReason);
+        StringBuilder texto = new StringBuilder();
+        for (JsonNode parte : candidato.path("content").path("parts")) {
+            if (!parte.path("thought").asBoolean(false) && parte.path("text").isTextual()) {
+                texto.append(parte.path("text").asText());
             }
-            throw new IllegalStateException("A Google Gemini API não retornou candidatos de conteúdo válidos.");
         }
-
-        JsonNode firstCandidate = candidates.get(0);
-        String finishReason = firstCandidate.path("finishReason").asText("");
-        JsonNode parts = firstCandidate.path("content").path("parts");
-
-        if (parts.isMissingNode() || !parts.isArray() || parts.isEmpty()) {
-            throw new IllegalStateException("O conteúdo gerado pela IA está vazio (finishReason: " + finishReason + ").");
-        }
-
-        String rawText = parts.get(0).path("text").asText("");
-        if (rawText.isBlank()) {
-            throw new IllegalStateException("O texto gerado pelo modelo está em branco.");
-        }
-
-        String jsonLimpo = limparMarkdownJson(rawText);
-        return objectMapper.readValue(jsonLimpo, MapaIaResponseDTO.class);
-    }
-
-    private String limparMarkdownJson(String texto) {
-        String limpo = texto.trim();
-        if (limpo.startsWith("```json")) {
-            limpo = limpo.substring(7);
-        } else if (limpo.startsWith("```")) {
-            limpo = limpo.substring(3);
-        }
-
-        if (limpo.endsWith("```")) {
-            limpo = limpo.substring(0, limpo.length() - 3);
-        }
-
-        return limpo.trim();
+        return MapaIaContrato.interpretar(objectMapper, texto.toString(), gerarQuizzes);
     }
 
     private Long extrairRetryAfterSegundos(HttpHeaders headers) {

@@ -136,6 +136,8 @@ class AiProviderFallbackTest {
                 .andExpect(jsonPath("$.models[0]").value("first"))
                 .andExpect(jsonPath("$.models[1]").value("second"))
                 .andExpect(jsonPath("$.model").doesNotExist())
+                .andExpect(jsonPath("$.response_format.type").value("json_object"))
+                .andExpect(jsonPath("$.provider.require_parameters").doesNotExist())
                 .andExpect(jsonPath("$.messages[0].content").exists())
                 .andRespond(withSuccess(payload, MediaType.APPLICATION_JSON));
 

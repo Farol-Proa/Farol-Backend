@@ -57,9 +57,10 @@ class ZaiAiProviderTest {
                 .andExpect(jsonPath("$.models").doesNotExist())
                 .andExpect(jsonPath("$.stream").value(false))
                 .andExpect(jsonPath("$.response_format.type").value("json_object"))
+                .andExpect(jsonPath("$.response_format.json_schema").doesNotExist())
                 .andExpect(jsonPath("$.max_tokens").value(4096))
                 .andExpect(jsonPath("$.thinking.type").value("disabled"))
-                .andExpect(jsonPath("$.messages[0].content", containsString("alternativaCorretaIndice")))
+                .andExpect(jsonPath("$.messages[0].content", containsString(MapaIaContrato.schema(true).toString())))
                 .andExpect(jsonPath("$.messages[1].content", containsString("Generate quizzes: yes")))
                 .andRespond(withSuccess(resposta(PRINCIPAL), MediaType.APPLICATION_JSON));
 

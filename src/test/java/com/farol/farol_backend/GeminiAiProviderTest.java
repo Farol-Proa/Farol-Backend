@@ -51,7 +51,7 @@ class GeminiAiProviderTest {
     void incluiSchemaDoQuizSomenteQuandoSolicitado() {
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Aprender Java", null, null, null, null, null);
         String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
-        String quizPath = "$.generationConfig.responseSchema.properties.ilhas.items.properties.quiz";
+        String quizPath = "$.generationConfig.responseFormat.text.schema.properties.ilhas.items.properties.quiz";
         String resposta = """
                 {"candidates":[{"content":{"parts":[{"text":"{\\"titulo\\":\\"Java\\",\\"ilhas\\":[]}"}]}}]}
                 """;
@@ -91,9 +91,10 @@ class GeminiAiProviderTest {
                 .andExpect(header("x-goog-api-key", "chave-teste-12345"))
                 .andExpect(headerDoesNotExist("key"))
                 .andExpect(jsonPath("$.systemInstruction").exists())
-                .andExpect(jsonPath("$.generationConfig.responseMimeType").value("application/json"))
-                .andExpect(jsonPath("$.generationConfig.responseSchema").exists())
-                .andExpect(jsonPath("$.generationConfig.responseSchema.properties.ilhas").exists())
+                .andExpect(jsonPath("$.generationConfig.responseFormat.text.mimeType").value("APPLICATION_JSON"))
+                .andExpect(jsonPath("$.generationConfig.responseFormat.text.schema.properties.ilhas").exists())
+                .andExpect(jsonPath("$.generationConfig.responseSchema").doesNotExist())
+                .andExpect(jsonPath("$.systemInstruction.parts[0].text", not(containsString("JSON Schema"))))
                 .andRespond(withSuccess(respostaValida, MediaType.APPLICATION_JSON));
 
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Aprender Java", "Iniciante", "Nenhum", 10, 8, "Prática");
@@ -262,6 +263,39 @@ class GeminiAiProviderTest {
 
         assertEquals(HttpStatus.BAD_GATEWAY, ex.getStatusCode());
         assertTrue(ex.getReason().contains("formato inesperado"));
+        mockServer.verify();
+    }
+
+    @Test
+    void rejeitaRespostaTruncadaMesmoQuandoOTextoFormaJson() {
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"))
+                .andRespond(withSuccess("""
+                        {"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"{\\"titulo\\":\\"Mapa\\",\\"ilhas\\":[]}"}]}}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        var pedido = new GerarMapaIaRequestDTO("Java", null, null, null, null, null);
+        var erro = assertThrows(ResponseStatusException.class, () -> provider.gerarMapa(pedido));
+        assertEquals(HttpStatus.BAD_GATEWAY, erro.getStatusCode());
+        mockServer.verify();
+    }
+
+    @Test
+    void usaModoJsonComContratoNoPromptParaOutroModeloConfigurado() {
+        String modelo = "gemini-customizado";
+        mockServer.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/" + modelo + ":generateContent"))
+                .andExpect(jsonPath("$.generationConfig.responseMimeType").value("application/json"))
+                .andExpect(jsonPath("$.generationConfig.responseFormat").doesNotExist())
+                .andExpect(jsonPath("$.systemInstruction.parts[0].text", containsString("JSON Schema")))
+                .andRespond(withSuccess("""
+                        {"candidates":[{"finishReason":"STOP","content":{"parts":[
+                            {"thought":true,"text":"raciocínio"},
+                            {"text":"{\\"titulo\\":\\"Mapa\\","},
+                            {"text":"\\"ilhas\\":[]}"}
+                        ]}}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        var pedido = new GerarMapaIaRequestDTO("Java", null, null, null, null, null);
+        assertEquals("Mapa", provider.gerarMapaCompleto(pedido, "chave-teste", modelo).mapa().titulo());
         mockServer.verify();
     }
 }

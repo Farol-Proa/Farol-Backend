@@ -216,7 +216,7 @@ public class MapaPersistenceService {
             cotaIaService.concluirSolicitacao(solicitacaoId, tokensEntrada, tokensSaida, respostaJson);
         }
 
-        LOGGER.info("Mapa de estudos ID {} gerado e persistido com sucesso para o usuário {}", objetivo.getId(), email);
+        LOGGER.info("Mapa de estudos ID {} gerado e persistido com sucesso.", objetivo.getId());
         return mapaArvoreService.buscar(objetivo.getId(), email);
     }
 
