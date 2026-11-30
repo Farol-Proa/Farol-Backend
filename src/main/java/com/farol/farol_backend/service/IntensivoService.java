@@ -37,10 +37,8 @@ public class IntensivoService {
 
         for (Tarefa t : concluidas) {
             if (t.getConcluidaEm() != null) {
-                // Converte a data da conclusão da tarefa para o timezone de São Paulo
-                LocalDate dia = t.getConcluidaEm().atZone(ZoneId.systemDefault())
-                        .withZoneSameInstant(TIMEZONE_SP)
-                        .toLocalDate();
+                // Tarefa grava o horário civil de São Paulo, mesmo quando a VM usa UTC.
+                LocalDate dia = t.getConcluidaEm().toLocalDate();
                 datasConcluidas.add(dia);
 
                 if (ultimaAtividade == null || t.getConcluidaEm().isAfter(ultimaAtividade)) {

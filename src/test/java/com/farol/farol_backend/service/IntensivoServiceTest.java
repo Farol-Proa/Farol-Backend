@@ -61,7 +61,7 @@ class IntensivoServiceTest {
     @DisplayName("Primeira tarefa concluída hoje deve iniciar intensivo em 1 dia e nível 1 de luz")
     void primeiraTarefaConcluidaHoje() {
         List<Tarefa> tarefas = List.of(
-                criarTarefaConcluida(LocalDateTime.of(2026, 11, 28, 10, 0))
+                criarTarefaConcluida(hoje.atTime(0, 15))
         );
         when(tarefaRepository.findTarefasConcluidasPorUsuarioEmail(email)).thenReturn(tarefas);
 
@@ -72,6 +72,18 @@ class IntensivoServiceTest {
         assertTrue(resultado.concluiuHoje());
         assertEquals(1, resultado.nivelLuz());
         assertEquals("concluido", resultado.ultimos7Dias().get(6).status());
+    }
+
+    @Test
+    void repetirConclusaoMantemDataOriginal() {
+        LocalDateTime original = hoje.minusDays(1).atTime(23, 45);
+        Tarefa tarefa = criarTarefaConcluida(original);
+
+        tarefa.setConcluida(true);
+        assertEquals(original, tarefa.getConcluidaEm());
+
+        tarefa.setConcluida(false);
+        assertNull(tarefa.getConcluidaEm());
     }
 
     @Test

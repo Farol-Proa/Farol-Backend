@@ -94,12 +94,16 @@ public class Tarefa {
     }
 
     public void setConcluida(Boolean concluida) {
-        this.status = Boolean.TRUE.equals(concluida)
-                ? "CONCLUIDA"
-                : "NAO_INICIADA";
-        this.concluidaEm = Boolean.TRUE.equals(concluida)
-                ? LocalDateTime.now(java.time.ZoneId.of("America/Sao_Paulo"))
-                : null;
+        if (Boolean.TRUE.equals(concluida)) {
+            this.status = "CONCLUIDA";
+            // Uma nova requisição com o mesmo estado preserva a data original.
+            if (this.concluidaEm == null) {
+                this.concluidaEm = LocalDateTime.now(java.time.ZoneId.of("America/Sao_Paulo"));
+            }
+        } else {
+            this.status = "NAO_INICIADA";
+            this.concluidaEm = null;
+        }
     }
 
     public LocalDateTime getConcluidaEm() {
