@@ -50,6 +50,8 @@ flowchart LR
     classDef luz fill:#ffe352,stroke:#e3bd00,color:#061020,stroke-width:2px
     classDef infra fill:#11203a,stroke:#9cb0d1,color:#f4f6fc,stroke-width:2px
     classDef publicacao fill:#18284c,stroke:#426bff,color:#f4f6fc
+    style oci fill:#0b1529,stroke:#426bff,color:#f4f6fc
+    style entrega fill:#101b33,stroke:#426bff,color:#f4f6fc
     class navegador,vercel cliente
     class vm luz
     class duckdns,banco infra
