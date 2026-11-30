@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="236" viewBox="0 0 960 236" role="img" aria-labelledby="title desc">
+  <title id="title">Farol — Backend</title>
+  <desc id="desc">Um farol dourado ilumina o mar em uma noite azul.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#061020"/>
+      <stop offset="1" stop-color="#18284c"/>
+    </linearGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#ffe352" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#ffe352" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="960" height="236" rx="20"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h960v236H0z"/>
+    <circle cx="758" cy="113" r="86" fill="#11203a" stroke="#29416f"/>
+    <circle cx="758" cy="113" r="111" fill="none" stroke="#426bff" opacity=".28"/>
+    <path fill="url(#beam)" d="M764 73 960 35v95L764 85z"/>
+    <path fill="#9cb0d1" opacity=".75" d="M651 53h3v3h-3zm35-23h3v3h-3zm174 13h3v3h-3zm42 94h3v3h-3zm-85-104h2v2h-2z"/>
+
+    <path fill="#142541" d="M0 207c133 12 214-24 348-14 129 10 224 13 322-4 99-16 192-11 290 8v39H0z"/>
+    <path fill="none" stroke="#426bff" opacity=".56" d="M0 219c133 12 214-24 348-14 129 10 224 13 322-4 99-16 192-11 290 8"/>
+    <path fill="none" stroke="#9cb0d1" opacity=".32" d="M596 222c54 0 83-10 125-12m100-4c43 0 85 4 123 13"/>
+
+    <path fill="#315bef" d="M689 184c12-8 33-15 69-15s57 7 69 15c-13 11-36 16-69 16s-56-5-69-16z"/>
+    <path fill="#f4f6fc" d="M743 90h30l8 83q-23 11-46 0z"/>
+    <path fill="#9cb0d1" d="M765 90h8l8 83q-7 4-15 5z"/>
+    <path fill="#315bef" d="m741 110 34 13 2 18-38-15zm-4 38 42 16 2 9q-6 3-12 5l-34-13z"/>
+    <path fill="#ffe352" d="M745 68h26v18h-26z"/>
+    <path fill="#f4f6fc" d="m738 68 20-17 20 17zm1 18h38v7h-38z"/>
+    <path stroke="#061020" stroke-width="3" d="M758 69v16"/>
+
+    <rect x="62" y="49" width="30" height="4" rx="2" fill="#ffe352"/>
+    <text x="60" y="91" fill="#ffe352" font-family="system-ui, sans-serif" font-weight="700" font-size="16" letter-spacing="5">BACKEND</text>
+    <text x="58" y="158" fill="#f4f6fc" font-family="system-ui, sans-serif" font-weight="800" font-size="76">Farol</text>
+  </g>
+  <rect x=".5" y=".5" width="959" height="235" rx="19.5" fill="none" stroke="#29416f"/>
+</svg>
