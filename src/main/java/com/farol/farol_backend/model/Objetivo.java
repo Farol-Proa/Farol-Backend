@@ -1,12 +1,14 @@
 package com.farol.farol_backend.model;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
 @Entity
+@DynamicUpdate
 @Table(name = "objetivos")
 public class Objetivo {
 
@@ -44,6 +46,36 @@ public class Objetivo {
 
     @Column(nullable = false)
     private Integer ordem;
+
+    @Column(name = "destino_final_x", nullable = false)
+    private double destinoFinalX = 344;
+
+    @Column(name = "destino_final_y", nullable = false)
+    private double destinoFinalY;
+
+    @Column(name = "destino_final_etapa_id")
+    private Long destinoFinalEtapaId;
+
+    public double getDestinoFinalX() {
+        return destinoFinalX;
+    }
+
+    public double getDestinoFinalY() {
+        return destinoFinalY;
+    }
+
+    public void posicionarDestinoFinal(double x, double y) {
+        destinoFinalX = x;
+        destinoFinalY = y;
+    }
+
+    public Long getDestinoFinalEtapaId() {
+        return destinoFinalEtapaId;
+    }
+
+    public void setDestinoFinalEtapaId(Long etapaId) {
+        destinoFinalEtapaId = etapaId;
+    }
 
     @Column(name = "criado_em", nullable = false, updatable = false)
     private LocalDateTime criadoEm;

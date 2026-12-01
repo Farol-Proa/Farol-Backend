@@ -1,6 +1,8 @@
 package com.farol.farol_backend.controller;
 
 import com.farol.farol_backend.dto.GerarMapaIaRequestDTO;
+import com.farol.farol_backend.dto.ConexaoDestinoFinalDTO;
+import com.farol.farol_backend.dto.PosicaoIlhaDTO;
 import com.farol.farol_backend.dto.ObjetivoCadastroDTO;
 import com.farol.farol_backend.dto.ObjetivoRespostaDTO;
 import com.farol.farol_backend.service.ObjetivoService;
@@ -65,6 +67,20 @@ public class ObjetivoController {
     @GetMapping("/{id}")
     public MapaArvoreDTO buscar(@PathVariable Long id, Authentication authentication) {
         return mapaArvoreService.buscar(id, authentication.getName());
+    }
+
+    @PatchMapping("/{id}/destino-final/posicao")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void posicionarDestinoFinal(@PathVariable Long id, @Valid @RequestBody PosicaoIlhaDTO dto,
+                                      Authentication authentication) {
+        mapaArvoreService.posicionarDestinoFinal(id, dto, authentication.getName());
+    }
+
+    @PatchMapping("/{id}/destino-final/conexao")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void conectarDestinoFinal(@PathVariable Long id, @Valid @RequestBody ConexaoDestinoFinalDTO dto,
+                                     Authentication authentication) {
+        mapaArvoreService.conectarDestinoFinal(id, dto.etapaId(), authentication.getName());
     }
 
     @PutMapping("/{id}")

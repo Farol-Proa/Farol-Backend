@@ -213,7 +213,7 @@ class GenerationServiceTest {
 
         MapaArvoreDTO arvoreEsperada = new MapaArvoreDTO(
                 1L, "Trilha Spring Boot", "Descrição da trilha", "NAO_INICIADO",
-                LocalDate.now().plusDays(60), "MEDIA", List.of(), List.of()
+                LocalDate.now().plusDays(60), "MEDIA", List.of(), List.of(), null
         );
         when(mapaArvoreService.buscar(any(), eq("verificado@farol.local"))).thenReturn(arvoreEsperada);
 

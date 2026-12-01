@@ -5,7 +5,9 @@ import java.util.List;
 import tools.jackson.databind.JsonNode;
 
 public record MapaArvoreDTO(Long id, String titulo, String descricao, String status, LocalDate prazo,
-                            String prioridade, List<Ilha> etapas, List<Conexao> conexoes) {
+                            String prioridade, List<Ilha> etapas, List<Conexao> conexoes,
+                            DestinoFinal destinoFinal) {
+    public record DestinoFinal(double x, double y, Long etapaId) {}
     public record Ilha(Long id, String titulo, String descricao, int ordem, double posicaoX, double posicaoY,
                        JsonNode conteudo, boolean concluida, int progresso, List<Tarefa> tarefas, List<Topico> topicos) {}
     public record Tarefa(Long id, String titulo, String descricao, boolean concluida, boolean obrigatoria,

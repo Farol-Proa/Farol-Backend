@@ -19,7 +19,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -28,7 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
-import java.time.LocalDate;
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -44,8 +43,6 @@ public class MentoriaService {
     private final SolicitacaoMentoriaRepository solicitacaoMentoriaRepository;
     private final VinculoMentoriaRepository vinculoMentoriaRepository;
     private final UsuarioRepository usuarioRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final ContaTokenService contaTokenService;
     private final TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository;
     private final EmailService emailService;
     private final MensagemMentoriaRepository mensagemMentoriaRepository;
@@ -60,11 +57,9 @@ public class MentoriaService {
     public MentoriaService(PerfilMentorRepository perfilMentorRepository,
                            SolicitacaoMentoriaRepository solicitacaoMentoriaRepository,
                            VinculoMentoriaRepository vinculoMentoriaRepository,
-                           UsuarioRepository usuarioRepository,
-                           PasswordEncoder passwordEncoder,
-                           ContaTokenService contaTokenService) {
+                           UsuarioRepository usuarioRepository) {
         this(perfilMentorRepository, solicitacaoMentoriaRepository, vinculoMentoriaRepository,
-                usuarioRepository, passwordEncoder, contaTokenService, null, null,
+                usuarioRepository, null, null,
                 null, null, null, null, null,
                 "farolautenticacao@gmail.com", "http://localhost:5173", 7);
     }
@@ -73,15 +68,13 @@ public class MentoriaService {
                            SolicitacaoMentoriaRepository solicitacaoMentoriaRepository,
                            VinculoMentoriaRepository vinculoMentoriaRepository,
                            UsuarioRepository usuarioRepository,
-                           PasswordEncoder passwordEncoder,
-                           ContaTokenService contaTokenService,
                            TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository,
                            EmailService emailService,
                            String adminEmail,
                            String frontendUrl,
                            int tokenValidadeDias) {
         this(perfilMentorRepository, solicitacaoMentoriaRepository, vinculoMentoriaRepository,
-                usuarioRepository, passwordEncoder, contaTokenService,
+                usuarioRepository,
                 tokenAprovacaoMentorRepository, emailService,
                 null, null, null, null, null,
                 adminEmail, frontendUrl, tokenValidadeDias);
@@ -92,8 +85,6 @@ public class MentoriaService {
                            SolicitacaoMentoriaRepository solicitacaoMentoriaRepository,
                            VinculoMentoriaRepository vinculoMentoriaRepository,
                            UsuarioRepository usuarioRepository,
-                           PasswordEncoder passwordEncoder,
-                           ContaTokenService contaTokenService,
                            TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository,
                            EmailService emailService,
                            MensagemMentoriaRepository mensagemMentoriaRepository,
@@ -108,8 +99,6 @@ public class MentoriaService {
         this.solicitacaoMentoriaRepository = solicitacaoMentoriaRepository;
         this.vinculoMentoriaRepository = vinculoMentoriaRepository;
         this.usuarioRepository = usuarioRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.contaTokenService = contaTokenService;
         this.tokenAprovacaoMentorRepository = tokenAprovacaoMentorRepository;
         this.emailService = emailService;
         this.mensagemMentoriaRepository = mensagemMentoriaRepository;
@@ -123,12 +112,15 @@ public class MentoriaService {
     }
 
     @EventListener
+    @Transactional
     public void aoVerificarEmailUsuario(UsuarioEmailVerificadoEvent event) {
         if (event == null || event.getUsuarioId() == null) {
             return;
         }
+        // A verificação da conta legada pode coincidir com o envio manual para análise.
+        if (usuarioRepository.findByIdForUpdate(event.getUsuarioId()).isEmpty()) return;
         perfilMentorRepository.findByUsuarioId(event.getUsuarioId()).ifPresent(perfil -> {
-            if (perfil.getStatus() == StatusMentor.PENDENTE) {
+            if (perfil.getStatus() == StatusMentor.PENDENTE && !analiseJaEnviada(perfil)) {
                 LOGGER.info("Usuário ID {} confirmou e-mail. Disparando notificação de aprovação de mentor ao admin.", event.getUsuarioId());
                 notificarAdminNovoMentor(perfil);
             }
@@ -282,94 +274,87 @@ public class MentoriaService {
 
     @Transactional
     public PerfilMentorRespostaDTO cadastrarMentor(CadastroMentorDTO dto, String emailAutenticado) {
-        Usuario usuario;
-        boolean novoUsuario = false;
-
-        if (emailAutenticado != null && !emailAutenticado.isBlank()) {
-            usuario = usuarioRepository.findByEmail(emailAutenticado)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Usuário autenticado não encontrado."));
-        } else {
-            if (dto.getEmail() == null || dto.getEmail().isBlank() ||
-                dto.getSenha() == null || dto.getSenha().isBlank() ||
-                dto.getNome() == null || dto.getNome().isBlank()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nome, e-mail e senha são obrigatórios para novo cadastro.");
-            }
-
-            if (usuarioRepository.existsByEmailIgnoreCase(dto.getEmail())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Este e-mail já está cadastrado no Farol.");
-            }
-
-            usuario = new Usuario();
-            usuario.setNome(dto.getNome().trim());
-            usuario.setEmail(dto.getEmail().trim().toLowerCase());
-            usuario.setSenhaHash(passwordEncoder.encode(dto.getSenha()));
-            usuario.setStatus(StatusUsuario.ATIVO);
-            usuario.setEmailVerificado(false);
-            usuario.setDataNascimento(dto.getDataNascimento() != null ? dto.getDataNascimento() : LocalDate.of(2000, 1, 1));
-            usuario.setCriadoEm(LocalDateTime.now());
-            usuario.setAtualizadoEm(LocalDateTime.now());
-            usuario = usuarioRepository.save(usuario);
-            novoUsuario = true;
-        }
-
+        Usuario usuario = contaVerificadaParaCandidatura(emailAutenticado);
         if (perfilMentorRepository.existsByUsuario(usuario)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Este usuário já possui um perfil de mentor cadastrado.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Esta conta já possui uma candidatura de mentor.");
         }
+
+        String linkedin = dto.getLinkedin().trim();
+        String host = validarLinkHttp(linkedin, "Informe um link de perfil válido do LinkedIn.").getHost().toLowerCase(java.util.Locale.ROOT);
+        if (!host.equals("linkedin.com") && !host.endsWith(".linkedin.com")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um link de perfil do LinkedIn.");
+        }
+        String sala = dto.getLinkReuniaoPadrao().trim();
+        validarLinkHttp(sala, "Informe um link de reunião válido.");
 
         PerfilMentor perfil = new PerfilMentor();
         perfil.setUsuario(usuario);
-        perfil.setLinkedin(dto.getLinkedin().trim());
+        perfil.setLinkedin(linkedin);
         perfil.setCargo(dto.getCargo().trim());
         perfil.setArea(dto.getArea().trim());
         perfil.setHabilidades(dto.getHabilidades() != null ? String.join(", ", dto.getHabilidades()) : "");
         perfil.setBio(dto.getBio().trim());
         perfil.setDisponibilidade(dto.getDisponibilidade() != null ? String.join(", ", dto.getDisponibilidade()) : "");
-        perfil.setLinkReuniaoPadrao(dto.getLinkReuniaoPadrao().trim());
+        perfil.setLinkReuniaoPadrao(sala);
         perfil.setStatus(StatusMentor.PENDENTE);
 
         PerfilMentor salvo = perfilMentorRepository.save(perfil);
 
-        if (novoUsuario) {
-            contaTokenService.enviarCodigoVerificacao(usuario);
-        } else {
-            // Usuário existente já autenticado e com e-mail verificado: notifica admin imediatamente
-            notificarAdminNovoMentor(salvo);
-        }
-
-        return new PerfilMentorRespostaDTO(salvo);
+        notificarAdminNovoMentor(salvo);
+        return new PerfilMentorRespostaDTO(salvo, true);
     }
 
-    @Transactional
+    private Usuario contaVerificadaParaCandidatura(String email) {
+        if (email == null || email.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Entre no Farol para enviar uma candidatura.");
+        }
+        // A conta é bloqueada antes de consultar o perfil e os tokens, inclusive em abas diferentes.
+        Usuario usuario = usuarioRepository.findByEmailForUpdate(email)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conta não encontrada."));
+        if (!usuario.isEmailVerificado()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Confirme seu e-mail antes de se candidatar.");
+        }
+        return usuario;
+    }
+
+    private static URI validarLinkHttp(String valor, String mensagem) {
+        try {
+            URI uri = URI.create(valor);
+            if (uri.getHost() != null && uri.getUserInfo() == null
+                    && ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
+                return uri;
+            }
+        } catch (IllegalArgumentException ignorada) {
+            // Um endereço malformado recebe a mesma orientação que um protocolo inválido.
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, mensagem);
+    }
+
+    private boolean analiseJaEnviada(PerfilMentor perfil) {
+        return tokenAprovacaoMentorRepository != null && tokenAprovacaoMentorRepository.existsByMentorId(perfil.getId());
+    }
+
+    @Transactional(readOnly = true)
     public PerfilMentorRespostaDTO obterPerfilAtual(String email) {
         PerfilMentor perfil = perfilMentorRepository.findByUsuarioEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Perfil de mentor não encontrado para o usuário logado."));
 
-        // Se o mentor está PENDENTE, com e-mail verificado e ainda não possui tokens ativos (ex: cadastrado antes da v9)
-        if (perfil.getStatus() == StatusMentor.PENDENTE &&
-            perfil.getUsuario() != null &&
-            perfil.getUsuario().isEmailVerificado() &&
-            tokenAprovacaoMentorRepository != null) {
-            List<TokenAprovacaoMentor> tokensAtivos = tokenAprovacaoMentorRepository.findByMentorIdAndUsadoEmIsNull(perfil.getId());
-            if (tokensAtivos.isEmpty()) {
-                LOGGER.info("Mentor pendente ID {} sem tokens ativos detectado em obterPerfilAtual. Gerando tokens e notificando admin.", perfil.getId());
-                notificarAdminNovoMentor(perfil);
-            }
-        }
-
-        return new PerfilMentorRespostaDTO(perfil);
+        return new PerfilMentorRespostaDTO(perfil, perfil.getStatus() == StatusMentor.PENDENTE ? analiseJaEnviada(perfil) : null);
     }
 
     @Transactional
     public void solicitarAnaliseMentor(String email) {
-        PerfilMentor perfil = perfilMentorRepository.findByUsuarioEmail(email)
+        Usuario usuario = contaVerificadaParaCandidatura(email);
+        PerfilMentor perfil = perfilMentorRepository.findByUsuario(usuario)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Perfil de mentor não encontrado para o usuário logado."));
 
         if (perfil.getStatus() != StatusMentor.PENDENTE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Apenas mentores com status PENDENTE podem solicitar análise.");
         }
 
-        if (perfil.getUsuario() == null || !perfil.getUsuario().isEmailVerificado()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O e-mail da sua conta precisa ser verificado antes de solicitar análise.");
+        // O envio manual serve apenas a cadastros antigos que nunca foram para análise.
+        if (analiseJaEnviada(perfil)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Sua candidatura já foi enviada e aguarda análise.");
         }
 
         notificarAdminNovoMentor(perfil);
@@ -380,7 +365,7 @@ public class MentoriaService {
     public List<PerfilMentorRespostaDTO> listarMentoresAprovados() {
         return perfilMentorRepository.findByStatus(StatusMentor.APROVADO)
                 .stream()
-                .map(PerfilMentorRespostaDTO::new)
+                .map(PerfilMentorRespostaDTO::paraDiretorio)
                 .toList();
     }
 
@@ -482,6 +467,7 @@ public class MentoriaService {
         if (dto.getLinkReuniao() == null || dto.getLinkReuniao().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O link da reunião é obrigatório no momento da aceitação.");
         }
+        validarLinkHttp(dto.getLinkReuniao().trim(), "Informe um link de reunião válido.");
 
         // Validação transacional de concorrência: o mentorado já tem mentoria ativa?
         if (vinculoMentoriaRepository.existsByMentoradoIdAndStatus(solicitacao.getMentorado().getId(), StatusVinculoMentoria.ATIVO)) {
@@ -496,7 +482,9 @@ public class MentoriaService {
         vinculo.setMentorado(solicitacao.getMentorado());
         vinculo.setMentor(solicitacao.getMentor());
         vinculo.setSolicitacao(solicitacao);
-        vinculo.setLinkReuniao(dto.getLinkReuniao().trim());
+        String link = dto.getLinkReuniao().trim();
+        validarLinkHttp(link, "Informe um link de reunião válido.");
+        vinculo.setLinkReuniao(link);
         vinculo.setStatus(StatusVinculoMentoria.ATIVO);
         vinculoMentoriaRepository.save(vinculo);
 

@@ -24,8 +24,7 @@ public class MentoriaController {
     public ResponseEntity<PerfilMentorRespostaDTO> cadastrarMentor(
             @Valid @RequestBody CadastroMentorDTO dto,
             Authentication auth) {
-        String emailAutenticado = auth != null ? auth.getName() : null;
-        PerfilMentorRespostaDTO resposta = mentoriaService.cadastrarMentor(dto, emailAutenticado);
+        PerfilMentorRespostaDTO resposta = mentoriaService.cadastrarMentor(dto, auth.getName());
         return ResponseEntity.status(HttpStatus.CREATED).body(resposta);
     }
 

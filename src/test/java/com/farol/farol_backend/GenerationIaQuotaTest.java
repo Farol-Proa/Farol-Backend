@@ -199,7 +199,7 @@ class GenerationIaQuotaTest {
 
         MapaArvoreDTO arvoreEsperada = new MapaArvoreDTO(
                 1L, "Trilha TS", "Desc", "NAO_INICIADO",
-                LocalDate.now().plusDays(30), "MEDIA", List.of(), List.of()
+                LocalDate.now().plusDays(30), "MEDIA", List.of(), List.of(), null
         );
 
         when(cotaIaService.reservarCotaIa(eq("user@farol.local"), eq(request), any(), any()))

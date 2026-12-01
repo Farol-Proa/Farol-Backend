@@ -10,12 +10,13 @@ class MapaIaPromptTest {
     private final MapaIaPrompt prompt = new MapaIaPrompt();
 
     @Test
-    void instrucoesDefinemFormatoCompartilhadoEQuizOpcional() {
+    void instrucoesPedagogicasLimitamQuizzesAIlhasPertinentes() {
         String system = prompt.systemInstruction();
 
-        assertTrue(system.contains("exact top-level fields \"titulo\""));
-        assertTrue(system.contains("\"alternativaCorretaIndice\""));
-        assertTrue(system.contains("When \"Generate quizzes: no\", omit the \"quiz\" field"));
+        assertTrue(system.contains("checks an important learning objective"));
+        assertTrue(system.contains("Write three short questions per quiz"));
+        assertTrue(system.contains("When quizzes are disabled, omit them entirely"));
+        assertFalse(system.contains("\"alternativaCorretaIndice\""));
     }
 
     @Test
@@ -23,12 +24,10 @@ class MapaIaPromptTest {
         GerarMapaIaRequestDTO request = new GerarMapaIaRequestDTO("Aprender Java", null, null, null, null, null);
         assertFalse(request.isGerarQuizzes());
         String withoutQuiz = prompt.userContent(request);
-        assertTrue(withoutQuiz.contains("Generate quizzes: no"));
-        assertTrue(withoutQuiz.contains("If disabled, do not include quizzes on any island."));
+        assertTrue(withoutQuiz.lines().anyMatch(line -> line.strip().equals("- Generate quizzes: no")));
 
         request.setGerarQuizzes(true);
         String withQuiz = prompt.userContent(request);
-        assertTrue(withQuiz.contains("Generate quizzes: yes"));
-        assertTrue(withQuiz.contains("assess each island independently"));
+        assertTrue(withQuiz.lines().anyMatch(line -> line.strip().equals("- Generate quizzes: yes")));
     }
 }

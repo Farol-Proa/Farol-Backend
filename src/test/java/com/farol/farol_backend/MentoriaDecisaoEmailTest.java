@@ -14,7 +14,6 @@ import com.farol.farol_backend.model.StatusMentor;
 import com.farol.farol_backend.model.TokenAprovacaoMentor;
 import com.farol.farol_backend.model.Usuario;
 import com.farol.farol_backend.repository.*;
-import com.farol.farol_backend.service.ContaTokenService;
 import com.farol.farol_backend.service.MentoriaService;
 import com.farol.farol_backend.service.email.EmailService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -40,8 +38,6 @@ class MentoriaDecisaoEmailTest {
     private SolicitacaoMentoriaRepository solicitacaoMentoriaRepository;
     private VinculoMentoriaRepository vinculoMentoriaRepository;
     private UsuarioRepository usuarioRepository;
-    private PasswordEncoder passwordEncoder;
-    private ContaTokenService contaTokenService;
     private TokenAprovacaoMentorRepository tokenAprovacaoMentorRepository;
     private EmailService emailService;
     private MentoriaService mentoriaService;
@@ -55,8 +51,6 @@ class MentoriaDecisaoEmailTest {
         solicitacaoMentoriaRepository = mock(SolicitacaoMentoriaRepository.class);
         vinculoMentoriaRepository = mock(VinculoMentoriaRepository.class);
         usuarioRepository = mock(UsuarioRepository.class);
-        passwordEncoder = mock(PasswordEncoder.class);
-        contaTokenService = mock(ContaTokenService.class);
         tokenAprovacaoMentorRepository = mock(TokenAprovacaoMentorRepository.class);
         emailService = mock(EmailService.class);
 
@@ -65,8 +59,6 @@ class MentoriaDecisaoEmailTest {
                 solicitacaoMentoriaRepository,
                 vinculoMentoriaRepository,
                 usuarioRepository,
-                passwordEncoder,
-                contaTokenService,
                 tokenAprovacaoMentorRepository,
                 emailService,
                 adminEmail,
@@ -368,6 +360,7 @@ class MentoriaDecisaoEmailTest {
     @DisplayName("Evento de confirmação de e-mail do usuário dispara notificação administrativa se o mentor estiver PENDENTE")
     void aoVerificarEmailUsuario_DisparaNotificacaoAoAdmin() {
         PerfilMentor perfil = criarPerfilMentorExemplo(21L, StatusMentor.PENDENTE);
+        when(usuarioRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(perfil.getUsuario()));
         when(perfilMentorRepository.findByUsuarioId(100L)).thenReturn(Optional.of(perfil));
 
         UsuarioEmailVerificadoEvent event = new UsuarioEmailVerificadoEvent(100L);
@@ -380,6 +373,7 @@ class MentoriaDecisaoEmailTest {
     @DisplayName("Evento de confirmação de e-mail não dispara notificação se mentor não estiver PENDENTE")
     void aoVerificarEmailUsuario_NaoDisparaSeJaAprovado() {
         PerfilMentor perfil = criarPerfilMentorExemplo(22L, StatusMentor.APROVADO);
+        when(usuarioRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(perfil.getUsuario()));
         when(perfilMentorRepository.findByUsuarioId(100L)).thenReturn(Optional.of(perfil));
 
         UsuarioEmailVerificadoEvent event = new UsuarioEmailVerificadoEvent(100L);
@@ -389,18 +383,17 @@ class MentoriaDecisaoEmailTest {
     }
 
     @Test
-    @DisplayName("obterPerfilAtual detecta mentor cadastrado antes da v9 sem tokens e notifica admin automaticamente")
-    void obterPerfilAtual_MentorPendenteSemTokens_NotificaAdmin() {
+    @DisplayName("Consultar perfil legado sem tokens informa que falta envio, sem mandar e-mail")
+    void obterPerfilAtual_MentorPendenteSemTokens_NaoNotificaAdmin() {
         PerfilMentor perfil = criarPerfilMentorExemplo(23L, StatusMentor.PENDENTE);
         perfil.getUsuario().setEmailVerificado(true);
 
         when(perfilMentorRepository.findByUsuarioEmail("maria@exemplo.com")).thenReturn(Optional.of(perfil));
-        when(tokenAprovacaoMentorRepository.findByMentorIdAndUsadoEmIsNull(23L)).thenReturn(List.of());
 
         var resposta = mentoriaService.obterPerfilAtual("maria@exemplo.com");
 
-        assertNotNull(resposta);
-        verify(emailService).enviarNotificacaoNovoMentorAdmin(eq(adminEmail), eq(perfil), anyString(), anyString());
+        assertFalse(resposta.getAnaliseEnviada());
+        verifyNoInteractions(emailService);
     }
 
     @Test
@@ -409,10 +402,15 @@ class MentoriaDecisaoEmailTest {
         PerfilMentor perfil = criarPerfilMentorExemplo(24L, StatusMentor.PENDENTE);
         perfil.getUsuario().setEmailVerificado(true);
 
-        when(perfilMentorRepository.findByUsuarioEmail("maria@exemplo.com")).thenReturn(Optional.of(perfil));
+        when(usuarioRepository.findByEmailForUpdate("maria@exemplo.com")).thenReturn(Optional.of(perfil.getUsuario()));
+        when(perfilMentorRepository.findByUsuario(perfil.getUsuario())).thenReturn(Optional.of(perfil));
+        when(tokenAprovacaoMentorRepository.existsByMentorId(24L)).thenReturn(false, true);
 
         mentoriaService.solicitarAnaliseMentor("maria@exemplo.com");
 
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> mentoriaService.solicitarAnaliseMentor("maria@exemplo.com")).getStatusCode());
         verify(emailService).enviarNotificacaoNovoMentorAdmin(eq(adminEmail), eq(perfil), anyString(), anyString());
     }
 }

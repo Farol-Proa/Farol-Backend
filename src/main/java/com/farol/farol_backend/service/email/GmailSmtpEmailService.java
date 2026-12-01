@@ -214,13 +214,13 @@ public class GmailSmtpEmailService implements EmailService {
     public void enviarNotificacaoMentorAprovado(String destinatario, String nome) {
         String assunto = "Farol — Parabéns! Seu cadastro de mentor foi aprovado";
 
-        String linkLogin = frontendUrl + "/login-mentor";
+        String linkLogin = frontendUrl + "/mentoria";
 
         String texto = String.format(
                 "Olá, %s!\n\n" +
                 "Temos uma ótima notícia: seu cadastro de mentor voluntário no Farol foi aprovado pela nossa equipe!\n\n" +
                 "A partir de agora, seu painel de mentor está liberado para acompanhar alunos e compartilhar sua experiência profissional.\n\n" +
-                "Para acessar sua conta de mentor, acesse o link:\n%s\n\n" +
+                "Entre com sua conta Farol e selecione Área do mentor em Mentoria:\n%s\n\n" +
                 "Bem-vindo(a) à nossa rede de mentores!\n\n" +
                 "Farol — Que ilumina o seu caminho!",
                 nome != null ? nome : "mentor",

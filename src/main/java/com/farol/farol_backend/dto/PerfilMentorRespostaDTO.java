@@ -22,6 +22,7 @@ public class PerfilMentorRespostaDTO {
     private StatusMentor status;
     private String motivoRejeicao;
     private LocalDateTime criadoEm;
+    private Boolean analiseEnviada;
 
     public PerfilMentorRespostaDTO() {
     }
@@ -53,6 +54,23 @@ public class PerfilMentorRespostaDTO {
         this.status = perfil.getStatus();
         this.motivoRejeicao = perfil.getMotivoRejeicao();
         this.criadoEm = perfil.getCriadoEm();
+    }
+
+    public PerfilMentorRespostaDTO(PerfilMentor perfil, Boolean analiseEnviada) {
+        this(perfil);
+        this.analiseEnviada = analiseEnviada;
+    }
+
+    public static PerfilMentorRespostaDTO paraDiretorio(PerfilMentor perfil) {
+        PerfilMentorRespostaDTO resposta = new PerfilMentorRespostaDTO(perfil);
+        resposta.email = null;
+        resposta.linkReuniaoPadrao = null;
+        resposta.motivoRejeicao = null;
+        return resposta;
+    }
+
+    public Boolean getAnaliseEnviada() {
+        return analiseEnviada;
     }
 
     public Long getId() {

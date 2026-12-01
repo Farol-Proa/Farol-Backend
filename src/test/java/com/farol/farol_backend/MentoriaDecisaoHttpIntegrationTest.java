@@ -261,6 +261,10 @@ class MentoriaDecisaoHttpIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mensagem").value("Solicitação de análise enviada com sucesso para a equipe do Farol."));
 
+        mockMvc.perform(post("/api/mentoria/solicitar-analise")
+                        .header("Authorization", "Bearer " + jwt))
+                .andExpect(status().isConflict());
+
         // Valida que tokens foram gerados no banco
         var tokens = tokenRepository.findByMentorIdAndUsadoEmIsNull(mentor.getId());
         assertEquals(2, tokens.size(), "Deveria ter gerado 2 tokens ativos (aprovar e rejeitar)");

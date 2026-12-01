@@ -69,7 +69,7 @@ class GerarMapaHttpIntegrationTest {
         MapaArvoreDTO mapaEsperado = new MapaArvoreDTO(
                 1L, "Trilha: Aprender Spring Boot do Zero", "Plano gerado por IA",
                 "NAO_INICIADO", LocalDate.now().plusDays(60), "MEDIA",
-                List.of(ilha1, ilha2), List.of(conexao)
+                List.of(ilha1, ilha2), List.of(conexao), new MapaArvoreDTO.DestinoFinal(344, 0, ilha2.id())
         );
 
         when(generationService.gerarMapa(any(GerarMapaIaRequestDTO.class), eq("aluno@farol.local")))

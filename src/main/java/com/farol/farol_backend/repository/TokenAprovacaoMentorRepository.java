@@ -24,6 +24,8 @@ public interface TokenAprovacaoMentorRepository extends JpaRepository<TokenAprov
 
     List<TokenAprovacaoMentor> findByMentorIdAndUsadoEmIsNull(Long mentorId);
 
+    boolean existsByMentorId(Long mentorId);
+
     @Modifying
     @Query("UPDATE TokenAprovacaoMentor t SET t.usadoEm = :agora WHERE t.mentor.id = :mentorId AND t.usadoEm IS NULL")
     int invalidarAtivosDoMentor(@Param("mentorId") Long mentorId, @Param("agora") LocalDateTime agora);

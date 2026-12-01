@@ -7,7 +7,6 @@ import static org.mockito.Mockito.*;
 import com.farol.farol_backend.dto.*;
 import com.farol.farol_backend.model.*;
 import com.farol.farol_backend.repository.*;
-import com.farol.farol_backend.service.ContaTokenService;
 import com.farol.farol_backend.service.MapaArvoreService;
 import com.farol.farol_backend.service.MentoriaService;
 import java.time.LocalDate;
@@ -17,7 +16,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -27,8 +25,6 @@ class MentoriaSegurancaIdorTest {
     private SolicitacaoMentoriaRepository solicitacaoMentoriaRepository;
     private VinculoMentoriaRepository vinculoMentoriaRepository;
     private UsuarioRepository usuarioRepository;
-    private PasswordEncoder passwordEncoder;
-    private ContaTokenService contaTokenService;
     private MensagemMentoriaRepository mensagemMentoriaRepository;
     private ReuniaoMentoriaRepository reuniaoMentoriaRepository;
     private OrientacaoMentoriaRepository orientacaoMentoriaRepository;
@@ -58,8 +54,6 @@ class MentoriaSegurancaIdorTest {
         solicitacaoMentoriaRepository = mock(SolicitacaoMentoriaRepository.class);
         vinculoMentoriaRepository = mock(VinculoMentoriaRepository.class);
         usuarioRepository = mock(UsuarioRepository.class);
-        passwordEncoder = mock(PasswordEncoder.class);
-        contaTokenService = mock(ContaTokenService.class);
         mensagemMentoriaRepository = mock(MensagemMentoriaRepository.class);
         reuniaoMentoriaRepository = mock(ReuniaoMentoriaRepository.class);
         orientacaoMentoriaRepository = mock(OrientacaoMentoriaRepository.class);
@@ -71,8 +65,6 @@ class MentoriaSegurancaIdorTest {
                 solicitacaoMentoriaRepository,
                 vinculoMentoriaRepository,
                 usuarioRepository,
-                passwordEncoder,
-                contaTokenService,
                 null,
                 null,
                 mensagemMentoriaRepository,

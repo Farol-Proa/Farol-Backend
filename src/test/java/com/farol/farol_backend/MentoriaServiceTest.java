@@ -1,179 +1,116 @@
 package com.farol.farol_backend;
 
-import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
-
 import com.farol.farol_backend.dto.CadastroMentorDTO;
-import com.farol.farol_backend.dto.PerfilMentorRespostaDTO;
 import com.farol.farol_backend.model.PerfilMentor;
 import com.farol.farol_backend.model.StatusMentor;
 import com.farol.farol_backend.model.Usuario;
-import com.farol.farol_backend.repository.PerfilMentorRepository;
-import com.farol.farol_backend.repository.SolicitacaoMentoriaRepository;
-import com.farol.farol_backend.repository.UsuarioRepository;
-import com.farol.farol_backend.repository.VinculoMentoriaRepository;
-import com.farol.farol_backend.service.ContaTokenService;
+import com.farol.farol_backend.repository.*;
 import com.farol.farol_backend.service.MentoriaService;
-import java.time.LocalDate;
-import java.util.List;
+import com.farol.farol_backend.service.email.EmailService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class MentoriaServiceTest {
-
-    private PerfilMentorRepository perfilMentorRepository;
-    private SolicitacaoMentoriaRepository solicitacaoMentoriaRepository;
-    private VinculoMentoriaRepository vinculoMentoriaRepository;
-    private UsuarioRepository usuarioRepository;
-    private PasswordEncoder passwordEncoder;
-    private ContaTokenService contaTokenService;
-    private MentoriaService mentoriaService;
+    private static final String EMAIL = "candidato@farol.local";
+    private final PerfilMentorRepository perfis = mock(PerfilMentorRepository.class);
+    private final UsuarioRepository usuarios = mock(UsuarioRepository.class);
+    private final TokenAprovacaoMentorRepository tokens = mock(TokenAprovacaoMentorRepository.class);
+    private final EmailService emails = mock(EmailService.class);
+    private final MentoriaService service = new MentoriaService(perfis, mock(SolicitacaoMentoriaRepository.class),
+            mock(VinculoMentoriaRepository.class), usuarios, tokens, emails, "admin@farol.local", "http://localhost:5173", 7);
+    private final Usuario candidato = new Usuario();
 
     @BeforeEach
-    void setUp() {
-        perfilMentorRepository = mock(PerfilMentorRepository.class);
-        solicitacaoMentoriaRepository = mock(SolicitacaoMentoriaRepository.class);
-        vinculoMentoriaRepository = mock(VinculoMentoriaRepository.class);
-        usuarioRepository = mock(UsuarioRepository.class);
-        passwordEncoder = mock(PasswordEncoder.class);
-        contaTokenService = mock(ContaTokenService.class);
-
-        mentoriaService = new MentoriaService(
-                perfilMentorRepository,
-                solicitacaoMentoriaRepository,
-                vinculoMentoriaRepository,
-                usuarioRepository,
-                passwordEncoder,
-                contaTokenService
-        );
+    void configurarConta() {
+        candidato.setEmail(EMAIL);
+        candidato.setNome("Conta existente");
+        candidato.setEmailVerificado(true);
+        ReflectionTestUtils.setField(candidato, "id", 11L);
+        when(usuarios.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(candidato));
     }
 
-    @Test
-    void cadastrarMentorNovoUsuarioEnviaCodigoVerificacaoEPerfilFicaPendente() {
+    private CadastroMentorDTO dadosProfissionais() {
         CadastroMentorDTO dto = new CadastroMentorDTO();
-        dto.setNome("Mentor Teste");
-        dto.setEmail("mentor@teste.com");
-        dto.setSenha("SenhaForte123!");
-        dto.setDataNascimento(LocalDate.of(1990, 1, 1));
-        dto.setLinkedin("https://linkedin.com/in/mentor");
-        dto.setCargo("Engenheiro de Software");
-        dto.setArea("Tecnologia");
-        dto.setHabilidades(List.of("Java", "Spring Boot"));
-        dto.setBio("Bio do mentor");
-        dto.setDisponibilidade(List.of("Segunda 19h"));
-        dto.setLinkReuniaoPadrao("https://meet.google.com/abc-defg-hij");
-
-        when(usuarioRepository.existsByEmailIgnoreCase("mentor@teste.com")).thenReturn(false);
-        when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> {
-            Usuario u = inv.getArgument(0);
-            ReflectionTestUtils.setField(u, "id", 10L);
-            return u;
-        });
-        when(perfilMentorRepository.existsByUsuario(any())).thenReturn(false);
-        when(perfilMentorRepository.save(any(PerfilMentor.class))).thenAnswer(inv -> {
-            PerfilMentor p = inv.getArgument(0);
-            ReflectionTestUtils.setField(p, "id", 20L);
-            return p;
-        });
-
-        PerfilMentorRespostaDTO resposta = mentoriaService.cadastrarMentor(dto, null);
-
-        assertNotNull(resposta);
-        assertEquals(StatusMentor.PENDENTE, resposta.getStatus());
-
-        // Confirma que enviou código de verificação
-        ArgumentCaptor<Usuario> usuarioCaptor = ArgumentCaptor.forClass(Usuario.class);
-        verify(contaTokenService).enviarCodigoVerificacao(usuarioCaptor.capture());
-        Usuario usuarioCriado = usuarioCaptor.getValue();
-        assertEquals("mentor@teste.com", usuarioCriado.getEmail());
-        assertFalse(usuarioCriado.isEmailVerificado(), "O novo usuário mentor deve começar não verificado");
-    }
-
-    @Test
-    void cadastrarMentorComEmailJaCadastradoLancaConflict() {
-        CadastroMentorDTO dto = new CadastroMentorDTO();
-        dto.setNome("Mentor Existente");
-        dto.setEmail("ja_existe@teste.com");
-        dto.setSenha("SenhaForte123!");
-
-        when(usuarioRepository.existsByEmailIgnoreCase("ja_existe@teste.com")).thenReturn(true);
-
-        org.springframework.web.server.ResponseStatusException ex = assertThrows(
-                org.springframework.web.server.ResponseStatusException.class,
-                () -> mentoriaService.cadastrarMentor(dto, null)
-        );
-        assertEquals(org.springframework.http.HttpStatus.CONFLICT, ex.getStatusCode());
-        verify(usuarioRepository, never()).save(any());
-        verify(contaTokenService, never()).enviarCodigoVerificacao(any());
-    }
-
-    @Test
-    void cadastrarMentorUsuarioAutenticadoNaoEnviaCodigoEPerfilFicaPendente() {
-        CadastroMentorDTO dto = new CadastroMentorDTO();
-        dto.setLinkedin("https://linkedin.com/in/mentor");
+        dto.setLinkedin("https://linkedin.com/in/candidato");
         dto.setCargo("Engenheiro");
         dto.setArea("Tecnologia");
-        dto.setBio("Bio");
-        dto.setLinkReuniaoPadrao("https://meet.google.com/abc");
-
-        Usuario usuarioAutenticado = new Usuario();
-        ReflectionTestUtils.setField(usuarioAutenticado, "id", 15L);
-        usuarioAutenticado.setEmail("autenticado@teste.com");
-        usuarioAutenticado.setEmailVerificado(true);
-
-        when(usuarioRepository.findByEmail("autenticado@teste.com")).thenReturn(java.util.Optional.of(usuarioAutenticado));
-        when(perfilMentorRepository.existsByUsuario(usuarioAutenticado)).thenReturn(false);
-        when(perfilMentorRepository.save(any(PerfilMentor.class))).thenAnswer(inv -> {
-            PerfilMentor p = inv.getArgument(0);
-            ReflectionTestUtils.setField(p, "id", 30L);
-            return p;
-        });
-
-        PerfilMentorRespostaDTO resposta = mentoriaService.cadastrarMentor(dto, "autenticado@teste.com");
-
-        assertNotNull(resposta);
-        assertEquals(StatusMentor.PENDENTE, resposta.getStatus());
-        verify(contaTokenService, never()).enviarCodigoVerificacao(any());
+        dto.setBio("Experiência em desenvolvimento web.");
+        dto.setDisponibilidade(List.of("Noite"));
+        dto.setLinkReuniaoPadrao("https://meet.google.com/abc-defg-hij");
+        return dto;
     }
 
     @Test
-    void cadastrarMentorFalhaAoEnviarEmailPropagaExcecaoParaRollback() {
-        CadastroMentorDTO dto = new CadastroMentorDTO();
-        dto.setNome("Mentor SMTP Off");
-        dto.setEmail("mentor_smtpoff@teste.com");
-        dto.setSenha("SenhaForte123!");
-        dto.setDataNascimento(LocalDate.of(1990, 1, 1));
-        dto.setLinkedin("https://linkedin.com/in/mentor");
-        dto.setCargo("Engenheiro de Software");
-        dto.setArea("Tecnologia");
-        dto.setBio("Bio");
-        dto.setLinkReuniaoPadrao("https://meet.google.com/abc");
-
-        when(usuarioRepository.existsByEmailIgnoreCase("mentor_smtpoff@teste.com")).thenReturn(false);
-        when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> {
-            Usuario u = inv.getArgument(0);
-            ReflectionTestUtils.setField(u, "id", 12L);
-            return u;
+    void associaContaExistenteEEnviaUmaAnalise() {
+        when(perfis.save(any(PerfilMentor.class))).thenAnswer(inv -> {
+            PerfilMentor perfil = inv.getArgument(0);
+            ReflectionTestUtils.setField(perfil, "id", 20L);
+            return perfil;
         });
-        when(perfilMentorRepository.existsByUsuario(any())).thenReturn(false);
-        when(perfilMentorRepository.save(any(PerfilMentor.class))).thenAnswer(inv -> {
-            PerfilMentor p = inv.getArgument(0);
-            ReflectionTestUtils.setField(p, "id", 22L);
-            return p;
-        });
-        doThrow(new org.springframework.mail.MailSendException("SMTP indisponível"))
-                .when(contaTokenService).enviarCodigoVerificacao(any());
 
-        assertThrows(
-                org.springframework.mail.MailSendException.class,
-                () -> mentoriaService.cadastrarMentor(dto, null)
-        );
-        verify(contaTokenService).enviarCodigoVerificacao(any(Usuario.class));
+        var resposta = service.cadastrarMentor(dadosProfissionais(), EMAIL);
+
+        assertEquals(StatusMentor.PENDENTE, resposta.getStatus());
+        assertEquals(11L, resposta.getUsuarioId());
+        assertEquals("Conta existente", resposta.getNome());
+        assertTrue(resposta.getAnaliseEnviada());
+        verify(usuarios, never()).save(any());
+        verify(emails).enviarNotificacaoNovoMentorAdmin(eq("admin@farol.local"), any(), anyString(), anyString());
+    }
+
+    @Test
+    void impedeNovaCandidaturaQuandoJaHaPerfil() {
+        when(perfis.existsByUsuario(candidato)).thenReturn(true);
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+                () -> service.cadastrarMentor(dadosProfissionais(), EMAIL)).getStatusCode());
+        verify(perfis, never()).save(any());
+        verifyNoInteractions(emails, tokens);
+    }
+
+    @Test
+    void impedeCadastroSemContaVerificada() {
+        candidato.setEmailVerificado(false);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ResponseStatusException.class,
+                () -> service.cadastrarMentor(dadosProfissionais(), null)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> service.cadastrarMentor(dadosProfissionais(), EMAIL)).getStatusCode());
+        verifyNoInteractions(perfis, emails);
+    }
+
+    @Test
+    void recusaPerfilComEnderecoForaDoLinkedin() {
+        CadastroMentorDTO dto = dadosProfissionais();
+        dto.setLinkedin("https://falso-linkedin.com/in/candidato");
+
+        assertEquals(HttpStatus.BAD_REQUEST, assertThrows(ResponseStatusException.class,
+                () -> service.cadastrarMentor(dto, EMAIL)).getStatusCode());
+        verify(perfis, never()).save(any());
+        verifyNoInteractions(emails);
+    }
+
+    @Test
+    void diretorioOmiteEmailESalaPrivada() {
+        PerfilMentor perfil = new PerfilMentor();
+        perfil.setUsuario(candidato);
+        perfil.setLinkReuniaoPadrao("https://meet.google.com/privado");
+        perfil.setStatus(StatusMentor.APROVADO);
+        when(perfis.findByStatus(StatusMentor.APROVADO)).thenReturn(List.of(perfil));
+
+        var listado = service.listarMentoresAprovados().getFirst();
+
+        assertEquals("Conta existente", listado.getNome());
+        assertNull(listado.getEmail());
+        assertNull(listado.getLinkReuniaoPadrao());
     }
 }

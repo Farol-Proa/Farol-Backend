@@ -15,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -196,6 +197,15 @@ public class MapaPersistenceService {
                     tarefaRepository.save(tarefa);
                 }
             }
+        }
+
+        // Escolhe a ligação inicial uma vez, durante a geração.
+        var ilhas = etapaPorTempId.values();
+        var ultima = ilhas.stream().max(Comparator.comparing(Etapa::getOrdem).thenComparing(Etapa::getId));
+        if (ultima.isPresent()) {
+            double ultimoX = ilhas.stream().mapToDouble(Etapa::getPosicaoX).max().orElse(0);
+            objetivo.posicionarDestinoFinal(ultimoX + 344, ultima.get().getPosicaoY());
+            objetivo.setDestinoFinalEtapaId(ultima.get().getId());
         }
 
         // 3. Persistir Conexões entre Etapas

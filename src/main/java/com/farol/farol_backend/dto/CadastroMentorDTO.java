@@ -1,20 +1,14 @@
 package com.farol.farol_backend.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
-import java.time.LocalDate;
 import java.util.List;
 
 public class CadastroMentorDTO {
 
-    // Dados de acesso (utilizados caso o usuário ainda não possua conta)
-    private String nome;
-    private String email;
-    private String senha;
-    private LocalDate dataNascimento;
-
-    // Perfil profissional
     @NotBlank(message = "O link do LinkedIn é obrigatório")
+    @Size(max = 255)
     private String linkedin;
 
     @NotBlank(message = "O cargo é obrigatório")
@@ -25,48 +19,20 @@ public class CadastroMentorDTO {
     @Size(max = 100, message = "A área deve ter no máximo 100 caracteres")
     private String area;
 
-    private List<String> habilidades;
+    @Size(max = 20)
+    private List<@NotBlank @Size(max = 60) String> habilidades;
 
     @NotBlank(message = "A biografia é obrigatória")
     @Size(max = 250, message = "A biografia deve ter no máximo 250 caracteres")
     private String bio;
 
-    private List<String> disponibilidade;
+    @NotEmpty(message = "Selecione pelo menos um turno de disponibilidade")
+    @Size(max = 3)
+    private List<@NotBlank @Size(max = 30) String> disponibilidade;
 
     @NotBlank(message = "O link de reunião padrão é obrigatório")
+    @Size(max = 500)
     private String linkReuniaoPadrao;
-
-    public String getNome() {
-        return nome;
-    }
-
-    public void setNome(String nome) {
-        this.nome = nome;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public void setEmail(String email) {
-        this.email = email;
-    }
-
-    public String getSenha() {
-        return senha;
-    }
-
-    public void setSenha(String senha) {
-        this.senha = senha;
-    }
-
-    public LocalDate getDataNascimento() {
-        return dataNascimento;
-    }
-
-    public void setDataNascimento(LocalDate dataNascimento) {
-        this.dataNascimento = dataNascimento;
-    }
 
     public String getLinkedin() {
         return linkedin;

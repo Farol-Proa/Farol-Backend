@@ -12,5 +12,6 @@ public interface EtapaRepository extends JpaRepository<Etapa, Long> {
     List<Etapa> findByObjetivo_IdInOrderByObjetivo_IdAscOrdemAsc(List<Long> objetivoIds);
     void deleteByObjetivoId(Long objetivoId);
     boolean existsByIdAndObjetivoUsuarioEmail(Long etapaId, String email);
+    boolean existsByIdAndObjetivoId(Long etapaId, Long objetivoId);
     Optional<Etapa> findByIdAndObjetivoUsuarioEmail(Long etapaId, String email);
 }
